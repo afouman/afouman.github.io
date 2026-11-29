@@ -6695,3 +6695,133 @@ body.chat-composer-focused .chat-float-layer {
 .split-group-people > span button { display: grid; place-items: center; color: inherit; }
 .split-group .expense-add-outsider { margin: 0; }
 @media (max-width: 640px) { .split-group { margin: 0 1rem; } }
+
+/* ---- Expenses: compact layout (2026-11-29) ---- */
+.expense-panel { --ex-ink: #14302f; --ex-muted: rgb(20 48 47 / 0.52); --ex-line: rgb(20 48 47 / 0.08); --ex-card: #fffdf9; --ex-soft: #f1ede5; --ex-accent: #13766a; --ex-accent-soft: #e3f1ec; background: #f6f3ed; color: var(--ex-ink); }
+.expense-panel .eyebrow { font-size: 0.56rem; letter-spacing: 0.12em; }
+.expense-panel .expense-panel-header { align-items: center; padding: 0.95rem 1.1rem 0.8rem; background: rgb(246 243 237 / 0.92); border-bottom-color: var(--ex-line); }
+.expense-panel .expense-panel-header h2 { margin-top: 0.1rem; font-size: 1.75rem; line-height: 1; }
+.expense-panel .expense-panel-header > div > span { display: none; }
+.expense-panel .expense-panel-header > button { width: 34px; height: 34px; background: rgb(20 48 47 / 0.07); }
+.expense-panel .expense-panel-header > button svg { width: 18px; height: 18px; }
+
+.expense-panel .expense-summary { display: flex; flex-direction: column; gap: 0.6rem; padding: 0.9rem 1.1rem 0; }
+.expense-panel .expense-total { display: flex; align-items: baseline; justify-content: space-between; gap: 0.6rem; border-radius: 1rem; background: linear-gradient(135deg, #16403f, #1d5651); padding: 0.85rem 1rem; }
+.expense-panel .expense-total span { order: 1; font-size: 0.58rem; }
+.expense-panel .expense-total small { order: 2; margin: 0 auto 0 0; font-size: 0.6rem; }
+.expense-panel .expense-total strong { order: 3; margin: 0; font-size: 1.55rem; line-height: 1; grid-row: auto; grid-column: auto; }
+.expense-panel .expense-guest-shares { gap: 0.4rem; padding-bottom: 0.1rem; scrollbar-width: none; }
+.expense-panel .expense-guest-shares::-webkit-scrollbar { display: none; }
+.expense-panel .expense-guest-shares article { display: flex; min-width: 0; flex: none; align-items: center; gap: 0.45rem; border: 0; border-radius: 999px; background: var(--ex-card); padding: 0.3rem 0.7rem 0.3rem 0.3rem; box-shadow: 0 1px 0 var(--ex-line); }
+.expense-panel .expense-guest-shares article.current { background: var(--ex-accent-soft); }
+.expense-panel .expense-guest-shares article > span { width: 26px; height: 26px; font-size: 0.6rem; }
+.expense-panel .expense-guest-shares article > div { display: block; }
+.expense-panel .expense-guest-shares article strong { font-size: 0.66rem; }
+.expense-panel .expense-guest-shares article small { display: none; }
+.expense-panel .expense-guest-shares article > b { font-size: 0.68rem; }
+
+.expense-panel .split-group { margin: 0.8rem 1.1rem 0; border: 0; border-radius: 1rem; background: var(--ex-card); padding: 0.8rem 0.85rem; box-shadow: 0 1px 0 var(--ex-line); }
+.expense-panel .split-group header { display: flex; align-items: baseline; justify-content: space-between; gap: 0.6rem; }
+.expense-panel .split-group header strong { font-size: 0.72rem; }
+.expense-panel .split-group header small { display: none; }
+.expense-panel .split-group-people { gap: 0.3rem; margin: 0.6rem 0; }
+.expense-panel .split-group-people > button, .expense-panel .split-group-people > span { gap: 0.25rem; border: 0; padding: 0.32rem 0.6rem; background: var(--ex-soft); color: var(--ex-muted); font-size: 0.63rem; font-weight: 750; }
+.expense-panel .split-group-people > .included { background: var(--ex-accent-soft); color: var(--ex-accent); }
+.expense-panel .split-group-people svg { width: 12px; height: 12px; }
+
+/* One-line "add a name" field with the button inside it. */
+.expense-panel .expense-add-outsider { position: relative; display: block; margin: 0; border: 0; background: none; padding: 0; }
+.expense-panel .expense-add-outsider label > span { display: none; }
+.expense-panel .expense-add-outsider input { min-height: 38px; border: 0; border-radius: 999px; background: var(--ex-soft); padding: 0.45rem 6rem 0.45rem 0.9rem; font-size: 16px; }
+.expense-panel .expense-add-outsider > button { position: absolute; top: 4px; right: 4px; bottom: 4px; min-height: 0; border-radius: 999px; background: var(--ex-accent); padding: 0 0.75rem; font-size: 0.62rem; }
+.expense-panel .expense-add-outsider-global { margin-top: 0.7rem; }
+
+.expense-panel .expense-actions { display: flex; gap: 0.45rem; padding: 0.8rem 1.1rem; }
+.expense-panel .expense-actions > button { flex: 1; min-height: 0; justify-content: center; gap: 0.4rem; border: 0; border-radius: 0.85rem; background: var(--ex-card); padding: 0.7rem 0.5rem; box-shadow: 0 1px 0 var(--ex-line); }
+.expense-panel .expense-actions > button.primary { background: var(--ex-accent); color: #fff; }
+.expense-panel .expense-actions > button.primary > svg { color: #fff; }
+.expense-panel .expense-actions > button > svg { width: 16px; height: 16px; }
+.expense-panel .expense-actions strong { font-size: 0.66rem; white-space: nowrap; }
+.expense-panel .expense-actions small { display: none; }
+
+.expense-panel .receipt-reading { margin: 0 1.1rem 0.8rem; }
+
+.expense-panel .expense-composer { margin: 0 1.1rem 1rem; border: 0; border-radius: 1.1rem; background: var(--ex-card); padding: 0.9rem; box-shadow: 0 1px 0 var(--ex-line), 0 10px 30px rgb(20 48 47 / 0.06); }
+.expense-panel .expense-composer > header { align-items: center; }
+.expense-panel .expense-composer > header .eyebrow { display: none; }
+.expense-panel .expense-composer > header h3 { margin: 0; font-size: 1.2rem; }
+.expense-panel .expense-composer > header > button { border-radius: 999px; background: var(--ex-soft); padding: 0.35rem 0.7rem; color: var(--ex-muted); font-size: 0.62rem; }
+.expense-panel .expense-composer label > span, .expense-panel .expense-extras > div > span { margin-bottom: 0.25rem; font-size: 0.55rem; letter-spacing: 0.08em; color: var(--ex-muted); }
+.expense-panel .expense-composer input { min-height: 40px; border: 0; border-radius: 0.7rem; background: var(--ex-soft); padding: 0.5rem 0.7rem; font-size: 16px; }
+.expense-panel .expense-composer input:focus { box-shadow: 0 0 0 2px rgb(19 118 106 / 0.35); }
+.expense-panel .receipt-review { grid-template-columns: 52px minmax(0, 1fr); gap: 0.7rem; margin: 0.7rem 0; border-radius: 0.85rem; padding: 0.6rem; }
+.expense-panel .receipt-thumb { width: 52px; height: 68px; }
+.expense-panel .expense-title-field { margin-top: 0.7rem; }
+
+.expense-panel .expense-item-list { gap: 0; margin-top: 0.7rem; border-top: 1px solid var(--ex-line); }
+.expense-panel .expense-item-editor { border: 0; border-bottom: 1px solid var(--ex-line); border-radius: 0; background: none; }
+.expense-panel .expense-item-fields { grid-template-columns: minmax(0, 1fr) 92px auto 28px; align-items: center; gap: 0.4rem; padding: 0.5rem 0; }
+.expense-panel .expense-item-fields label > span { display: none; }
+.expense-panel .money-input > svg { left: 0.5rem; width: 12px; height: 12px; }
+.expense-panel .money-input > input { padding-left: 1.35rem; text-align: right; }
+.expense-panel .expense-split-toggle { min-height: 34px; gap: 0.3rem; border: 0; border-radius: 999px; background: var(--ex-accent-soft); padding: 0 0.6rem; font-size: 0.6rem; }
+.expense-panel .expense-split-toggle svg { width: 13px; height: 13px; }
+.expense-panel .expense-remove-item { width: 28px; height: 34px; color: rgb(155 63 66 / 0.7); }
+.expense-panel .expense-remove-item svg { width: 14px; height: 14px; }
+.expense-panel .expense-split-editor { margin-bottom: 0.6rem; border: 0; border-radius: 0.85rem; background: var(--ex-soft); padding: 0.6rem; }
+.expense-panel .expense-split-tools { gap: 0.3rem; margin-bottom: 0.5rem; }
+.expense-panel .expense-split-tools button { min-height: 28px; border: 0; padding: 0.3rem 0.6rem; font-size: 0.58rem; }
+.expense-panel .expense-participant-options { gap: 0.3rem; }
+.expense-panel .expense-participant-options > div { min-height: 40px; border: 0; border-radius: 0.65rem; padding: 0.35rem 0.5rem; }
+.expense-panel .expense-participant-options > div.selected { box-shadow: inset 0 0 0 1px rgb(19 118 106 / 0.3); }
+.expense-panel .share-multiplier button, .expense-panel .expense-remove-person { width: 24px; height: 24px; }
+.expense-panel .expense-add-item { margin-top: 0.6rem; font-size: 0.64rem; }
+.expense-panel .expense-outsider-chips { margin-top: 0.45rem; }
+
+.expense-panel .expense-extras { grid-template-columns: 1fr 1fr minmax(0, 1.2fr); gap: 0.5rem; margin-top: 0.8rem; border-top: 0; padding-top: 0; }
+.expense-panel .expense-extras > div strong { font-size: 1.35rem; line-height: 1.1; }
+.expense-panel .expense-extras > div small { font-size: 0.54rem; }
+.expense-panel .expense-save { min-height: 44px; margin-top: 0.8rem; border-radius: 999px; }
+
+.expense-panel .expense-history { padding: 0 1.1rem 1.2rem; }
+.expense-panel .expense-history > header { align-items: center; border-top: 0; padding-top: 0.4rem; }
+.expense-panel .expense-history > header .eyebrow { display: none; }
+.expense-panel .expense-history > header h3 { margin: 0; font-size: 1.15rem; }
+.expense-panel .expense-history > header > span { width: 24px; height: 24px; font-size: 0.6rem; }
+.expense-panel .expense-empty { margin-top: 0.6rem; border: 0; background: var(--ex-card); padding: 1.3rem; }
+.expense-panel .expense-history-card { margin-top: 0.5rem; border: 0; border-radius: 1rem; background: var(--ex-card); padding: 0.75rem 0.8rem; box-shadow: 0 1px 0 var(--ex-line); }
+.expense-panel .expense-history-title { grid-template-columns: 32px minmax(0, 1fr) auto auto; gap: 0.55rem; }
+.expense-panel .expense-history-title > span { width: 32px; height: 32px; border-radius: 0.65rem; }
+.expense-panel .expense-history-title > span svg { width: 15px; height: 15px; }
+.expense-panel .expense-history-title strong { font-size: 0.72rem; }
+.expense-panel .expense-history-title small { font-size: 0.56rem; }
+.expense-panel .expense-history-title > b { font-size: 0.78rem; grid-column: auto; grid-row: auto; }
+.expense-panel .expense-history-actions { display: flex; flex-direction: row; grid-column: auto; grid-row: auto; gap: 0.2rem; }
+.expense-panel .expense-history-actions button { width: 28px; height: 28px; background: var(--ex-soft); }
+.expense-panel .expense-history-actions button svg { width: 13px; height: 13px; }
+.expense-panel .receipt-view-link { margin: 0.5rem 0.5rem 0 0; font-size: 0.6rem; }
+.expense-line-details { display: inline-block; margin-top: 0.5rem; }
+.expense-line-details > summary { display: inline-flex; align-items: center; gap: 0.2rem; list-style: none; cursor: pointer; color: var(--ex-muted); font-size: 0.6rem; font-weight: 800; }
+.expense-line-details > summary::-webkit-details-marker { display: none; }
+.expense-line-details[open] { display: block; }
+.expense-line-details[open] > summary svg { transform: rotate(180deg); }
+.expense-panel .expense-line-summary { gap: 0.25rem; margin-top: 0.45rem; border-top: 0; padding-top: 0; }
+.expense-panel .expense-line-summary li { font-size: 0.62rem; }
+.expense-panel .expense-share-chips { gap: 0.3rem; margin-top: 0.55rem; }
+.expense-panel .expense-share-chips span { padding: 0.28rem 0.55rem; font-size: 0.58rem; }
+
+@media (max-width: 760px) {
+  .expense-panel .expense-item-fields { grid-template-columns: minmax(0, 1fr) 84px 28px; }
+  .expense-panel .expense-split-toggle { grid-column: 1 / span 2; grid-row: 2; justify-self: start; }
+  .expense-panel .expense-remove-item { grid-column: 3; grid-row: 1; }
+  .expense-panel .expense-extras { grid-template-columns: 1fr 1fr; }
+  .expense-panel .expense-extras > div { grid-column: 1 / -1; grid-template-columns: auto 1fr; align-items: baseline; justify-items: start; column-gap: 0.5rem; }
+  .expense-panel .expense-extras > div small { grid-column: 1 / -1; }
+  .expense-panel .expense-history-title { grid-template-columns: 32px minmax(0, 1fr) auto auto; }
+}
+.expense-panel .expense-participant-options label > span { margin: 0; color: var(--ex-ink); font-size: inherit; letter-spacing: 0; text-transform: none; }
+.expense-panel .expense-participant-options strong { font-size: 0.68rem; }
+.expense-panel .expense-participant-options small { color: var(--ex-muted); font-size: 0.55rem; letter-spacing: 0; }
+.expense-panel .expense-participant-options > div { background: var(--ex-card); }
+.expense-panel .expense-add-outsider input { padding-right: 4.6rem; text-overflow: ellipsis; }
+.expense-panel .expense-add-outsider input::placeholder { font-size: 0.85rem; }

@@ -9437,7 +9437,7 @@ function ExpensePanel({
             {outsiderPool.filter((participant) => !splitGroup.excluded.includes(participant.id)).map((participant) => <span key={participant.id} className="included outsider"><Check size={13} />{participant.name}<button type="button" onClick={() => removeGroupOutsider(participant.id)} aria-label={`Remove ${participant.name} from the split group`}><XCircle size={13} /></button></span>)}
           </div>
           <div className="expense-add-outsider">
-            <label><span>Add someone not on the guest list</span><input value={groupName} onChange={(event) => setGroupName(event.target.value)} placeholder="Name" maxLength={80} onKeyDown={(event) => {
+            <label><span>Add someone not on the guest list</span><input value={groupName} onChange={(event) => setGroupName(event.target.value)} placeholder="Add someone not on the guest list" maxLength={80} onKeyDown={(event) => {
               if (event.key === 'Enter') {
                 event.preventDefault();
                 if (addGroupOutsider(groupName)) setGroupName('');
@@ -9448,9 +9448,9 @@ function ExpensePanel({
         </section>
 
         <section className="expense-actions" aria-label="Add an expense">
-          <button type="button" onClick={beginManualExpense} disabled={busy}><Calculator size={18} /><span><strong>Add manually</strong><small>Items, tax, fees and weighted shares</small></span></button>
-          <button type="button" onClick={() => receiptInputRef.current?.click()} disabled={busy}><Upload size={18} /><span><strong>Upload receipt</strong><small>Gemini itemizes it for you to split</small></span></button>
-          {mobileDevice && <button type="button" onClick={() => cameraInputRef.current?.click()} disabled={busy}><Camera size={18} /><span><strong>Take a picture</strong><small>Photograph the whole receipt</small></span></button>}
+          <button type="button" className="primary" onClick={() => receiptInputRef.current?.click()} disabled={busy}><Upload size={18} /><span><strong>Upload receipt</strong></span></button>
+          {mobileDevice && <button type="button" onClick={() => cameraInputRef.current?.click()} disabled={busy}><Camera size={18} /><span><strong>Take photo</strong></span></button>}
+          <button type="button" onClick={beginManualExpense} disabled={busy}><Calculator size={18} /><span><strong>Manual</strong></span></button>
           <input ref={receiptInputRef} type="file" hidden accept="image/*,.heic,.heif" onChange={(event) => {
             const file = event.target.files?.[0];
             if (file) void uploadReceipt(file);
@@ -9492,13 +9492,13 @@ function ExpensePanel({
           </div>}
           <label className="expense-title-field"><span>Expense name</span><input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Groceries, movie tickets…" /></label>
           <div className="expense-add-outsider expense-add-outsider-global">
-            <label><span>Add someone not on the guest list</span><input value={outsideParticipantName} onChange={(event) => setOutsideParticipantName(event.target.value)} placeholder="Name (joins the event’s split group)" maxLength={80} onKeyDown={(event) => {
+            <label><span>Add someone not on the guest list</span><input value={outsideParticipantName} onChange={(event) => setOutsideParticipantName(event.target.value)} placeholder="Add a name" maxLength={80} onKeyDown={(event) => {
               if (event.key === 'Enter') {
                 event.preventDefault();
                 addOutsideParticipant();
               }
             }} /></label>
-            <button type="button" onClick={() => addOutsideParticipant()} disabled={!outsideParticipantName.trim()}><Plus size={15} /> Add person</button>
+            <button type="button" onClick={() => addOutsideParticipant()} disabled={!outsideParticipantName.trim()}><Plus size={15} /> Add</button>
           </div>
           {outsideParticipants.length > 0 && <div className="expense-outsider-chips" aria-label="People without Nights accounts">
             {outsideParticipants.map((participant) => <span key={participant.id}>{participant.name}<button type="button" onClick={() => removeOutsideParticipant(participant.id)} aria-label={`Remove ${participant.name}`}><XCircle size={13} /></button></span>)}
@@ -9511,7 +9511,7 @@ function ExpensePanel({
                   <label><span>Item {itemIndex + 1}</span><input value={item.name} onChange={(event) => updateItem(item.id, (current) => ({ ...current, name: event.target.value }))} placeholder="Item name" /></label>
                   <label><span>Price</span><div className="money-input"><DollarSign size={14} /><input inputMode="decimal" value={item.amount} onChange={(event) => updateItem(item.id, (current) => ({ ...current, amount: event.target.value }))} placeholder="0.00" /></div></label>
                   <button type="button" className="expense-split-toggle" onClick={() => setExpandedItemId((current) => current === item.id ? '' : item.id)}>
-                    <UsersRound size={15} /><span>Split between {selectedCount} guest{selectedCount === 1 ? '' : 's'}</span>{expandedItemId === item.id ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                    <UsersRound size={15} /><span>{selectedCount} {selectedCount === 1 ? 'person' : 'people'}</span>{expandedItemId === item.id ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
                   </button>
                   <button type="button" className="expense-remove-item" onClick={() => setItems((current) => current.filter((entry) => entry.id !== item.id))} disabled={items.length === 1} aria-label={`Remove item ${itemIndex + 1}`}><Trash2 size={15} /></button>
                 </div>
@@ -9550,7 +9550,7 @@ function ExpensePanel({
           <div className="expense-extras">
             <label><span>Tax</span><div className="money-input"><DollarSign size={14} /><input inputMode="decimal" value={tax} onChange={(event) => setTax(event.target.value)} placeholder="0.00" /></div></label>
             <label><span>Fees</span><div className="money-input"><DollarSign size={14} /><input inputMode="decimal" value={fees} onChange={(event) => setFees(event.target.value)} placeholder="0.00" /></div></label>
-            <div><span>Expense total</span><strong>{formatCents(items.reduce((sum, item) => sum + parseMoneyCents(item.amount), 0) + parseMoneyCents(tax) + parseMoneyCents(fees))}</strong><small>Tax and fees follow each guest’s item share.</small></div>
+            <div><span>Total</span><strong>{formatCents(items.reduce((sum, item) => sum + parseMoneyCents(item.amount), 0) + parseMoneyCents(tax) + parseMoneyCents(fees))}</strong><small>Tax and fees split by each person’s items</small></div>
           </div>
           <button type="button" className="primary-button expense-save" onClick={() => void saveManualExpense()} disabled={busy}>{busy ? 'Saving…' : editingExpenseId ? 'Update expense & split' : 'Save expense & split'}</button>
         </section>}
@@ -9581,7 +9581,10 @@ function ExpensePanel({
               </div>
               {expense.kind === 'receipt' ? <div className="receipt-awaiting"><span>Awaiting itemization</span>{expense.receiptUrl && <button type="button" onClick={() => setViewingReceipt(expense.receiptUrl || '')}>View receipt <Eye size={13} /></button>}</div> : <>
                 {expense.receiptUrl && <button type="button" className="receipt-view-link" onClick={() => setViewingReceipt(expense.receiptUrl || '')}><FileText size={13} /> View receipt</button>}
-                <ul className="expense-line-summary">{expense.items.map((item) => <li key={item.id}><span>{item.name}</span><b>{formatCents(item.amountCents)}</b></li>)}{expense.taxCents > 0 && <li><span>Tax</span><b>{formatCents(expense.taxCents)}</b></li>}{expense.feesCents > 0 && <li><span>Fees</span><b>{formatCents(expense.feesCents)}</b></li>}</ul>
+                <details className="expense-line-details">
+                  <summary>{expense.items.length} item{expense.items.length === 1 ? '' : 's'}{expense.taxCents > 0 ? ' · tax' : ''}{expense.feesCents > 0 ? ' · fees' : ''}<ChevronDown size={14} /></summary>
+                  <ul className="expense-line-summary">{expense.items.map((item) => <li key={item.id}><span>{item.name}</span><b>{formatCents(item.amountCents)}</b></li>)}{expense.taxCents > 0 && <li><span>Tax</span><b>{formatCents(expense.taxCents)}</b></li>}{expense.feesCents > 0 && <li><span>Fees</span><b>{formatCents(expense.feesCents)}</b></li>}</ul>
+                </details>
                 <div className="expense-share-chips">{Object.entries(shares).map(([participantUid, cents]) => <span key={participantUid}><b>{expenseParticipantNames.get(participantUid) || 'Guest'}</b>{formatCents(cents)}</span>)}</div>
               </>}
             </article>;
