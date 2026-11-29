@@ -764,7 +764,8 @@ service cloud.firestore {
         allow update: if (canManageEvent(eventId) || (
           signedIn()
           && resource.data.kind == 'manual'
-          && resource.data.submittedByAccountUid == request.auth.uid
+          // Whoever added it, or any guest who is going, can edit the split.
+          && (resource.data.submittedByAccountUid == request.auth.uid || guestCanUseExpenses(eventId))
           && request.resource.data.id == resource.data.id
           && request.resource.data.kind == resource.data.kind
           && request.resource.data.submittedByAccountUid == resource.data.submittedByAccountUid

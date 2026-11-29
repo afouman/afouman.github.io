@@ -9283,10 +9283,11 @@ function ExpensePanel({
         items: preparedItems,
         taxCents: parseMoneyCents(tax),
         feesCents: parseMoneyCents(fees),
-        submittedByAccountUid: actor.accountUid,
-        submittedByUid: actor.participantUid,
-        submittedByName: actor.name,
-        submittedByRole: actor.role,
+        // Editing keeps the person who first added the expense.
+        submittedByAccountUid: existingExpense?.submittedByAccountUid ?? actor.accountUid,
+        submittedByUid: existingExpense?.submittedByUid ?? actor.participantUid,
+        submittedByName: existingExpense?.submittedByName ?? actor.name,
+        submittedByRole: existingExpense?.submittedByRole ?? actor.role,
         paidByUid: payer.id,
         paidByName: payer.name.slice(0, 80),
         participants: draftParticipants.filter((participant) => usedParticipantIds.has(participant.id)),
@@ -9687,9 +9688,10 @@ function ExpensePanel({
                 <span>{expense.kind === 'receipt' ? <FileText size={18} /> : <DollarSign size={18} />}</span>
                 <div><strong>{expense.title}</strong><small>{expense.kind === 'manual' ? `Paid by ${expensePayer(expense).name}` : `Added by ${expense.submittedByName}`}{expense.kind === 'manual' && expense.paidByUid && expense.paidByUid !== expense.submittedByUid ? ` · added by ${expense.submittedByName}` : ''} · {new Date(expense.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</small></div>
                 <b>{expense.kind === 'receipt' ? 'Pending' : formatCents(expenseTotal(expense))}</b>
-                {(canManage || expense.submittedByAccountUid === actor.accountUid) && <div className="expense-history-actions">
+                {/* Everyone splitting (the host and guests who are going) can edit; deleting stays with the host and whoever added it. */}
+                {(expense.kind === 'manual' || canManage || expense.submittedByAccountUid === actor.accountUid) && <div className="expense-history-actions">
                   {expense.kind === 'manual' && <button type="button" data-expense-action="edit" data-expense-id={expense.id} onClick={() => beginEditExpense(expense)} disabled={busy} aria-label={`Edit ${expense.title}`}><Pencil size={15} /></button>}
-                  <button type="button" className="delete" onClick={() => void deleteExpense(expense)} disabled={busy} aria-label={`Delete ${expense.title}`}><Trash2 size={15} /></button>
+                  {(canManage || expense.submittedByAccountUid === actor.accountUid) && <button type="button" className="delete" onClick={() => void deleteExpense(expense)} disabled={busy} aria-label={`Delete ${expense.title}`}><Trash2 size={15} /></button>}
                 </div>}
               </div>
               {expense.kind === 'receipt' ? <div className="receipt-awaiting"><span>Awaiting itemization</span>{expense.receiptUrl && <button type="button" onClick={() => setViewingReceipt(expense.receiptUrl || '')}>View receipt <Eye size={13} /></button>}</div> : <>
