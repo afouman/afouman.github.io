@@ -1,4 +1,5 @@
 import { buildPushPayload } from '@block65/webcrypto-web-push';
+import { RECEIPT_PROMPT, RECEIPT_SCHEMA, readingToExpense } from './receipt-reading.js';
 
 const GITHUB_PAGES_ORIGIN = 'https://afouman.github.io';
 const APP_BASE_PATH = '/gathering';
@@ -882,6 +883,80 @@ async function generateEventGame(request, env) {
   }
 }
 
+// ----- Receipt reading -----------------------------------------------------------
+
+const MAX_RECEIPT_IMAGE_CHARS = 2_600_000;
+
+async function callGeminiReceipt(env, model, image, thinking) {
+  const generationConfig = { responseMimeType: 'application/json', responseSchema: RECEIPT_SCHEMA, temperature: 0, maxOutputTokens: 32768 };
+  if (thinking) generationConfig.thinkingConfig = thinking;
+  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
+    body: JSON.stringify({
+      contents: [{ role: 'user', parts: [{ inlineData: { mimeType: image.mimeType, data: image.data } }, { text: RECEIPT_PROMPT }] }],
+      generationConfig,
+    }),
+  });
+  return { response, result: await response.json().catch(() => null) };
+}
+
+async function readReceiptImage(env, image) {
+  const failures = [];
+  for (const model of await availableGameModels(env)) {
+    const startedAt = Date.now();
+    const thinking = thinkingConfigFor(model);
+    let { response, result } = await callGeminiReceipt(env, model, image, thinking);
+    if (thinking && response.status === 400 && /thinking/i.test(result?.error?.message || ''))
+      ({ response, result } = await callGeminiReceipt(env, model, image, null));
+    if (response.status === 503 || response.status === 429)
+      await env.PUSH_SUBSCRIPTIONS.put(modelCooldownKey(model), String(response.status), { expirationTtl: MODEL_COOLDOWN_SECONDS }).catch(() => undefined);
+    let reading = null;
+    if (response.ok) {
+      const text = (result?.candidates?.[0]?.content?.parts || []).map(part => part.text || '').join('').trim();
+      try { reading = JSON.parse(stripCodeFence(text)); } catch { reading = null; }
+    }
+    console.log(JSON.stringify({ type: 'receipt-reading', model, status: response.status, parsed: Boolean(reading), items: reading?.items?.length, durationMs: Date.now() - startedAt }));
+    if (reading) return { reading, model };
+    failures.push(response.ok ? `${model}: unreadable reply` : `${model}: HTTP ${response.status}`);
+    if (!response.ok && response.status !== 429 && response.status !== 404 && response.status < 500) break;
+  }
+  throw new Error(`Gemini could not read the receipt right now (${failures.join(', ')}). Try again in a minute.`);
+}
+
+async function readReceipt(request, env) {
+  try {
+    const { token, claims } = await verifyFirebaseToken(request);
+    const body = await request.json().catch(() => null);
+    if (!body || !safeSegment(body.eventId)) return json(request, { error: 'Invalid event.' }, 400);
+    const match = typeof body.image === 'string' && body.image.length <= MAX_RECEIPT_IMAGE_CHARS
+      && body.image.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
+    if (!match) return json(request, { error: 'Send one receipt photo (JPEG, PNG or WebP) under 2 MB.' }, 400);
+    // Firestore rules decide who may add expenses here: ask with the caller's own token.
+    const allowed = await fetch(`${FIRESTORE_ROOT}/events/${encodeURIComponent(body.eventId)}/expenses?pageSize=1`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    if (!allowed.ok) return json(request, { error: 'Only the host and approved guests can add expenses to this event.' }, 403);
+    if (!env.GEMINI_API_KEY) return json(request, { error: 'Receipt reading is not configured yet.' }, 503);
+
+    const day = new Date().toISOString().slice(0, 10);
+    const quotaKey = `receipt-ai:${claims.sub}:${day}`;
+    const used = Number(await env.PUSH_SUBSCRIPTIONS.get(quotaKey)) || 0;
+    const dailyLimit = Math.max(1, Math.min(500, Number(env.RECEIPT_DAILY_LIMIT) || 40));
+    if (used >= dailyLimit) return json(request, { error: 'Today’s receipt-reading allowance has been used. Add the items by hand, or try tomorrow.' }, 429);
+    await env.PUSH_SUBSCRIPTIONS.put(quotaKey, String(used + 1), { expirationTtl: 60 * 60 * 48 });
+
+    const startedAt = Date.now();
+    const { reading, model } = await readReceiptImage(env, { mimeType: match[1], data: match[2] });
+    const expense = readingToExpense(reading);
+    if (!expense.items.length && !expense.isReturn)
+      return json(request, { error: 'No items could be read. Retake the photo flat and in good light, with the whole receipt in frame.' }, 422);
+    return json(request, { expense, model, serverMs: Date.now() - startedAt });
+  } catch (error) {
+    return json(request, { error: error instanceof Error ? error.message : 'The receipt could not be read.' }, 400);
+  }
+}
+
 async function deleteAccountPushData(request, env) {
   try {
     const { token, claims } = await verifyFirebaseToken(request);
@@ -1222,6 +1297,13 @@ export default {
       if (origin && !ALLOWED_ORIGINS.has(origin)) return json(request, { error: 'Origin not allowed.' }, 403);
       if (incomingUrl.pathname === '/api/games/generate' && request.method === 'POST')
         return generateEventGame(request, env);
+      return json(request, { error: 'Not found.' }, 404);
+    }
+    if (incomingUrl.pathname.startsWith('/api/receipts/')) {
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders(request) });
+      const origin = request.headers.get('origin');
+      if (origin && !ALLOWED_ORIGINS.has(origin)) return json(request, { error: 'Origin not allowed.' }, 403);
+      if (incomingUrl.pathname === '/api/receipts/read' && request.method === 'POST') return readReceipt(request, env);
       return json(request, { error: 'Not found.' }, 404);
     }
     if (incomingUrl.pathname.startsWith('/api/push/')) {

@@ -6438,7 +6438,7 @@ html.game-overlay-open, body.game-overlay-open { overflow: hidden; overscroll-be
 .expense-share-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.7rem; }
 .expense-share-chips span { display: inline-flex; align-items: center; gap: 0.35rem; border-radius: 999px; background: #edf5f1; padding: 0.35rem 0.55rem; color: #176d64; font-size: 0.6rem; }
 .receipt-awaiting { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: 0.75rem; border-radius: 0.75rem; background: #f2eee5; padding: 0.6rem 0.7rem; color: rgb(23 54 59 / 0.58); font-size: 0.63rem; }
-.receipt-awaiting a { display: inline-flex; align-items: center; gap: 0.3rem; color: #176d64; font-weight: 850; }
+.receipt-awaiting a, .receipt-awaiting button { display: inline-flex; align-items: center; gap: 0.3rem; color: #176d64; font-weight: 850; }
 
 @media (max-width: 760px) {
   .event-menu-control .chat-header-button svg:last-child { display: none; }
@@ -6662,3 +6662,25 @@ body.chat-composer-focused .chat-float-layer {
   from { opacity: 0; transform: translate3d(0, 1.15rem, 0); }
   to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
+
+/* Receipt reading */
+.receipt-reading { display: flex; align-items: center; gap: 0.6rem; margin: 0.9rem 0 0; border-radius: 0.9rem; background: #edf5f1; padding: 0.8rem 0.95rem; color: #176d64; font-size: 0.72rem; font-weight: 800; }
+.receipt-reading > span { width: 14px; height: 14px; border: 2px solid #176d64; border-top-color: transparent; border-radius: 50%; animation: receipt-spin 0.8s linear infinite; }
+.receipt-reading.failed { display: grid; background: #fbeeed; color: #7a2730; }
+.receipt-reading.failed p { margin: 0; }
+.receipt-reading.failed div { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.receipt-reading.failed button { display: inline-flex; align-items: center; gap: 0.3rem; border-radius: 999px; background: #fff; padding: 0.5rem 0.8rem; color: #7a2730; font-size: 0.68rem; font-weight: 900; }
+@keyframes receipt-spin { to { transform: rotate(360deg); } }
+.receipt-review { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 0.8rem; margin: 0.6rem 0 0.9rem; border-radius: 1rem; background: #edf5f1; padding: 0.8rem; color: #17363b; }
+.receipt-review strong { display: block; font-size: 0.74rem; }
+.receipt-review small { display: block; margin-top: 0.2rem; font-size: 0.66rem; font-weight: 800; }
+.receipt-review small.matches { color: #176d64; }
+.receipt-review small.differs { color: #9b3038; }
+.receipt-thumb { overflow: hidden; width: 72px; height: 96px; border-radius: 0.6rem; background: #fff; padding: 0; }
+.receipt-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.receipt-warning { margin: 0.35rem 0 0; border-left: 3px solid #d99a2b; padding-left: 0.5rem; color: #6d4b0d; font-size: 0.64rem; line-height: 1.4; }
+.receipt-note { margin: 0.3rem 0 0; color: rgb(23 54 59 / 0.65); font-size: 0.62rem; line-height: 1.4; }
+.receipt-view-link { display: inline-flex; align-items: center; gap: 0.3rem; margin: 0.4rem 0; color: #176d64; font-size: 0.66rem; font-weight: 900; }
+.receipt-viewer { position: fixed; z-index: 2000; inset: 0; display: grid; place-items: center; background: rgb(3 12 14 / 0.9); padding: 3rem 1rem 1rem; }
+.receipt-viewer img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 0.5rem; }
+.receipt-viewer button { position: absolute; top: max(0.8rem, env(safe-area-inset-top)); right: 0.9rem; color: #fff; }

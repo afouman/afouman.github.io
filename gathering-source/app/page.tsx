@@ -8,6 +8,7 @@ import Image from 'next/image';
 import EmojiPicker, { EmojiStyle, Theme } from 'emoji-picker-react';
 import { GamePanel } from '../components/games';
 import { useScrollMemory } from '../components/scroll-memory';
+import { readReceiptPhoto, type ReadReceipt } from '../components/receipt-reader';
 import {
   ArrowLeft,
   Bell,
@@ -54,6 +55,7 @@ import {
   Plus,
   Reply,
   RefreshCw,
+  RotateCcw,
   Send,
   Settings2,
   SlidersHorizontal,
@@ -8796,7 +8798,14 @@ function ExpensePanel({
   const [busy, setBusy] = useState(false);
   const [mobileDevice, setMobileDevice] = useState(false);
   const receiptInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
   const expenseComposerRef = useRef<HTMLElement>(null);
+  // A receipt being reviewed: the stored photo and what Gemini read from it.
+  const [receiptDraft, setReceiptDraft] = useState<{ image: string; name: string; reading: ReadReceipt | null } | null>(null);
+  const [receiptStatus, setReceiptStatus] = useState('');
+  const [receiptError, setReceiptError] = useState('');
+  const lastReceiptRef = useRef<File | null>(null);
+  const [viewingReceipt, setViewingReceipt] = useState('');
   const expensePullRef = useRef<{ x: number; y: number; panel: HTMLElement; pointerId: number; direction: 'pending' | 'vertical' | 'cancelled' } | null>(null);
   const [closing, setClosing] = useState(false);
   const [exiting, setExiting] = useState(false);
@@ -8971,6 +8980,8 @@ function ExpensePanel({
     allocations: Object.fromEntries(people.map((participant) => [participant.id, 1])),
   });
   const beginManualExpense = () => {
+    setReceiptDraft(null);
+    setReceiptError('');
     const item = newDraftItem(eligibleParticipants);
     setTitle('');
     setTax('');
@@ -9022,12 +9033,15 @@ function ExpensePanel({
   };
   const closeExpenseComposer = () => {
     setManualOpen(false);
+    setReceiptDraft(null);
     setEditingExpenseId('');
     setOutsideParticipants([]);
     setOutsideParticipantName('');
   };
   const beginEditExpense = (expense: EventExpense) => {
     if (expense.kind !== 'manual') return;
+    setReceiptDraft(expense.receiptUrl ? { image: expense.receiptUrl, name: expense.receiptName || 'Receipt', reading: null } : null);
+    setReceiptError('');
     const savedParticipants = expense.participants || [];
     setTitle(expense.title);
     setTax(expense.taxCents ? (expense.taxCents / 100).toFixed(2) : '');
@@ -9133,6 +9147,11 @@ function ExpensePanel({
         submittedByName: actor.name,
         submittedByRole: actor.role,
         participants: draftParticipants.filter((participant) => usedParticipantIds.has(participant.id)),
+        ...(!existingExpense && receiptDraft
+          ? { receiptUrl: receiptDraft.image, receiptPath: '', receiptName: receiptDraft.name }
+          : existingExpense?.receiptUrl
+            ? { receiptUrl: existingExpense.receiptUrl, receiptPath: existingExpense.receiptPath || '', receiptName: existingExpense.receiptName || '' }
+            : {}),
         createdAt: existingExpense?.createdAt || now,
         updatedAt: now,
       };
@@ -9161,6 +9180,28 @@ function ExpensePanel({
     }
   };
 
+  // Fills the expense editor from a reading, or from just the photo to type by hand.
+  const openReceiptDraft = (image: string, name: string, reading: ReadReceipt | null) => {
+    const draft = (itemName: string, amountCents: number): DraftItem => ({
+      ...newDraftItem(eligibleParticipants),
+      name: itemName,
+      amount: amountCents ? (amountCents / 100).toFixed(2) : '',
+    });
+    const usable = reading && !reading.isReturn && reading.items.length ? reading : null;
+    const nextItems = usable ? usable.items.map((item) => draft(item.name, item.amountCents)) : [draft('', 0)];
+    setTitle(reading?.title || name.replace(/\.[^.]+$/, '') || 'Receipt');
+    setTax(usable?.taxCents ? (usable.taxCents / 100).toFixed(2) : '');
+    setFees(usable?.feesCents ? (usable.feesCents / 100).toFixed(2) : '');
+    setOutsideParticipants([]);
+    setOutsideParticipantName('');
+    setEditingExpenseId('');
+    setItems(nextItems);
+    setExpandedItemId(usable ? '' : nextItems[0].id);
+    setReceiptDraft({ image, name, reading });
+    setManualOpen(true);
+    requestAnimationFrame(() => expenseComposerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
+
   const uploadReceipt = async (file: File) => {
     if (file.size > 40 * 1024 * 1024) {
       notify('The original receipt image must be smaller than 40 MB');
@@ -9170,35 +9211,39 @@ function ExpensePanel({
       notify('Choose a JPEG, PNG, WebP, HEIC, or HEIF receipt image');
       return;
     }
+    lastReceiptRef.current = file;
     setBusy(true);
+    setReceiptError('');
+    setReceiptStatus('Preparing the photo…');
     try {
-      const id = crypto.randomUUID();
-      const receiptUrl = await compressImageForDocument(file, 600_000);
-      const now = Date.now();
-      await persistExpense({
-        id,
-        kind: 'receipt',
-        title: file.name.replace(/\.[^.]+$/, '') || 'Receipt',
-        items: [],
-        taxCents: 0,
-        feesCents: 0,
-        submittedByAccountUid: actor.accountUid,
-        submittedByUid: actor.participantUid,
-        submittedByName: actor.name,
-        submittedByRole: actor.role,
-        participants: [],
-        receiptUrl,
-        receiptPath: '',
-        receiptName: file.name,
-        createdAt: now,
-        updatedAt: now,
-      });
-      notify('Receipt uploaded — item processing can be added next');
-    } catch {
-      notify('The receipt could not be uploaded.');
+      const readable = await browserReadableImage(file);
+      // A sharp copy for reading the small print; a small copy to keep with the expense.
+      let forReading = await resizeImageFile(readable, 2400, 0.85);
+      if (forReading.length > 2_500_000) forReading = await compressImageForDocument(readable, 2_400_000);
+      const toStore = await compressImageForDocument(readable, 300_000);
+      if (!firebaseConfigured) throw new Error('Receipt reading needs the live app.');
+      setReceiptStatus('Gemini is itemizing the receipt…');
+      const reading = await readReceiptPhoto(menu.id, forReading);
+      openReceiptDraft(toStore, file.name, reading);
+      notify(reading.isReturn ? 'This looks like a return receipt' : `${reading.items.length} items read — check them and choose who shares`);
+    } catch (error) {
+      setReceiptError(error instanceof Error ? error.message : 'The receipt could not be read.');
     } finally {
       setBusy(false);
+      setReceiptStatus('');
       if (receiptInputRef.current) receiptInputRef.current.value = '';
+      if (cameraInputRef.current) cameraInputRef.current.value = '';
+    }
+  };
+
+  const enterReceiptByHand = async () => {
+    const file = lastReceiptRef.current;
+    if (!file) return;
+    try {
+      openReceiptDraft(await compressImageForDocument(file, 300_000), file.name, null);
+      setReceiptError('');
+    } catch {
+      notify('That photo could not be opened.');
     }
   };
 
@@ -9272,16 +9317,47 @@ function ExpensePanel({
 
         <section className="expense-actions" aria-label="Add an expense">
           <button type="button" onClick={beginManualExpense} disabled={busy}><Calculator size={18} /><span><strong>Add manually</strong><small>Items, tax, fees and weighted shares</small></span></button>
-          <button type="button" disabled className="camera-coming-soon receipt-upload-disabled" title="Receipt processing is coming next"><Upload size={18} /><span><strong>Upload receipt</strong><small>Coming soon</small></span></button>
-          {mobileDevice && <button type="button" disabled className="camera-coming-soon"><Camera size={18} /><span><strong>Take a picture</strong><small>Camera capture coming next</small></span></button>}
+          <button type="button" onClick={() => receiptInputRef.current?.click()} disabled={busy}><Upload size={18} /><span><strong>Upload receipt</strong><small>Gemini itemizes it for you to split</small></span></button>
+          {mobileDevice && <button type="button" onClick={() => cameraInputRef.current?.click()} disabled={busy}><Camera size={18} /><span><strong>Take a picture</strong><small>Photograph the whole receipt</small></span></button>}
           <input ref={receiptInputRef} type="file" hidden accept="image/*,.heic,.heif" onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (file) void uploadReceipt(file);
+          }} />
+          <input ref={cameraInputRef} type="file" hidden accept="image/*" capture="environment" onChange={(event) => {
             const file = event.target.files?.[0];
             if (file) void uploadReceipt(file);
           }} />
         </section>
 
+        {receiptStatus && <div className="receipt-reading" role="status"><span aria-hidden="true" />{receiptStatus}</div>}
+        {receiptError && <div className="receipt-reading failed" role="alert">
+          <p>{receiptError}</p>
+          <div>
+            <button type="button" onClick={() => lastReceiptRef.current && void uploadReceipt(lastReceiptRef.current)} disabled={busy}><RotateCcw size={14} /> Try again</button>
+            <button type="button" onClick={() => void enterReceiptByHand()} disabled={busy}><Pencil size={14} /> Enter by hand</button>
+          </div>
+        </div>}
+
         {manualOpen && <section ref={expenseComposerRef} className="expense-composer">
-          <header><div><p className="eyebrow">{editingExpenseId ? 'Edit expense' : 'Manual entry'}</p><h3 className="font-display">{editingExpenseId ? 'Update the split' : 'Build the expense'}</h3></div><button type="button" onClick={closeExpenseComposer} disabled={busy}>Cancel</button></header>
+          <header><div><p className="eyebrow">{editingExpenseId ? 'Edit expense' : receiptDraft ? 'From receipt' : 'Manual entry'}</p><h3 className="font-display">{editingExpenseId ? 'Update the split' : receiptDraft ? 'Check and split' : 'Build the expense'}</h3></div><button type="button" onClick={closeExpenseComposer} disabled={busy}>Cancel</button></header>
+          {receiptDraft && <div className="receipt-review">
+            <button type="button" className="receipt-thumb" onClick={() => setViewingReceipt(receiptDraft.image)} aria-label="View receipt photo">
+              {/* eslint-disable-next-line @next/next/no-img-element -- a local data URL */}
+              <img src={receiptDraft.image} alt="" />
+            </button>
+            <div>
+              <strong>{receiptDraft.reading ? 'Read by Gemini — check before saving' : 'Receipt photo attached'}</strong>
+              {receiptDraft.reading?.receiptTotalCents != null && (() => {
+                const splitTotal = items.reduce((sum, item) => sum + parseMoneyCents(item.amount), 0) + parseMoneyCents(tax) + parseMoneyCents(fees);
+                const receiptTotal = receiptDraft.reading.receiptTotalCents;
+                return <small className={splitTotal === receiptTotal ? 'matches' : 'differs'}>Receipt total {formatCents(receiptTotal)} · split total {formatCents(splitTotal)}{splitTotal === receiptTotal ? ' ✓' : ''}</small>;
+              })()}
+              {receiptDraft.reading?.isReturn && <p className="receipt-warning">This looks like a return receipt. Returns can’t be split yet.</p>}
+              {receiptDraft.reading?.warnings.map((warning) => <p key={warning} className="receipt-warning">{warning}</p>)}
+              {receiptDraft.reading?.notes.map((note) => <p key={note} className="receipt-note">{note}</p>)}
+              {receiptDraft.reading && receiptDraft.reading.tipCents > 0 && <p className="receipt-note">Fees include a {formatCents(receiptDraft.reading.tipCents)} tip.</p>}
+            </div>
+          </div>}
           <label className="expense-title-field"><span>Expense name</span><input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Groceries, movie tickets…" /></label>
           <div className="expense-add-outsider expense-add-outsider-global">
             <label><span>Add someone without a Nights account</span><input value={outsideParticipantName} onChange={(event) => setOutsideParticipantName(event.target.value)} placeholder="Name (for this expense only)" maxLength={80} onKeyDown={(event) => {
@@ -9347,6 +9423,12 @@ function ExpensePanel({
           <button type="button" className="primary-button expense-save" onClick={() => void saveManualExpense()} disabled={busy}>{busy ? 'Saving…' : editingExpenseId ? 'Update expense & split' : 'Save expense & split'}</button>
         </section>}
 
+        {/* Outside the panel: its slide animation would otherwise clip a fixed overlay. */}
+        {viewingReceipt && createPortal(<div className="receipt-viewer" role="dialog" aria-label="Receipt photo" onClick={() => setViewingReceipt('')}>
+          {/* eslint-disable-next-line @next/next/no-img-element -- a local data URL */}
+          <img src={viewingReceipt} alt="Receipt" />
+          <button type="button" onClick={() => setViewingReceipt('')} aria-label="Close receipt"><XCircle size={26} /></button>
+        </div>, document.body)}
         <section className="expense-history">
           <header><div><p className="eyebrow">Shared ledger</p><h3 className="font-display">Event expenses</h3></div><span>{expenses.length}</span></header>
           {expenses.length === 0 ? <div className="expense-empty"><FileText size={25} /><strong>No expenses yet</strong><span>Add a manual expense or upload the first receipt.</span></div> : expenses.map((expense) => {
@@ -9365,7 +9447,8 @@ function ExpensePanel({
                   <button type="button" className="delete" onClick={() => void deleteExpense(expense)} disabled={busy} aria-label={`Delete ${expense.title}`}><Trash2 size={15} /></button>
                 </div>}
               </div>
-              {expense.kind === 'receipt' ? <div className="receipt-awaiting"><span>Awaiting itemization</span>{expense.receiptUrl && <a href={expense.receiptUrl} target="_blank" rel="noreferrer">View receipt <ExternalLink size={13} /></a>}</div> : <>
+              {expense.kind === 'receipt' ? <div className="receipt-awaiting"><span>Awaiting itemization</span>{expense.receiptUrl && <button type="button" onClick={() => setViewingReceipt(expense.receiptUrl || '')}>View receipt <Eye size={13} /></button>}</div> : <>
+                {expense.receiptUrl && <button type="button" className="receipt-view-link" onClick={() => setViewingReceipt(expense.receiptUrl || '')}><FileText size={13} /> View receipt</button>}
                 <ul className="expense-line-summary">{expense.items.map((item) => <li key={item.id}><span>{item.name}</span><b>{formatCents(item.amountCents)}</b></li>)}{expense.taxCents > 0 && <li><span>Tax</span><b>{formatCents(expense.taxCents)}</b></li>}{expense.feesCents > 0 && <li><span>Fees</span><b>{formatCents(expense.feesCents)}</b></li>}</ul>
                 <div className="expense-share-chips">{Object.entries(shares).map(([participantUid, cents]) => <span key={participantUid}><b>{expenseParticipantNames.get(participantUid) || 'Guest'}</b>{formatCents(cents)}</span>)}</div>
               </>}
