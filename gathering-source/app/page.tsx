@@ -940,7 +940,8 @@ const eventIdFromUrl = (url: URL) => {
     .split('/')
     .filter(Boolean)
     .map((segment) => decodeURIComponent(segment));
-  if (segments[0] === 'gathering') segments.shift();
+  // /gathering/<name> is an event link in the "gathering" category, not an id.
+  if (segments[0] === 'gathering' && segments.length !== 2) segments.shift();
   const pathEventId = segments.length === 1 ? segments[0] : '';
   return pathEventId
     && !RESERVED_EVENT_PATHS.has(pathEventId)
@@ -953,7 +954,9 @@ const eventPublicPathFromUrl = (url: URL) => {
     .split('/')
     .filter(Boolean)
     .map((segment) => decodeURIComponent(segment).toLowerCase());
-  if (segments[0] === 'gathering') segments.shift();
+  // /gathering/ is the app's folder, but "gathering" is also an event category
+  // (gaemaj.tech/gathering/nov26); drop it only when it is the folder.
+  if (segments[0] === 'gathering' && segments.length !== 2) segments.shift();
   if (segments[0] === 'nights-guest' || segments[0] === 'nights-guests' || segments[0] === 'nights-host') return null;
   return segments.length === 2
     && segments.every((segment) => EVENT_PATH_SEGMENT_PATTERN.test(segment))

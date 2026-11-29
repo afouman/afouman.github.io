@@ -19,9 +19,18 @@ const APP_ASSETS = new Set([
   '/gather-game-night-hero.jpg', '/gather-movie-night-hero.jpg',
 ]);
 
+// Event links can use "gathering" as their category (gaemaj.tech/gathering/nov26),
+// which is also the app's folder. Under that folder only real files are passed
+// through; any other path is an event page and gets the app.
+function isAppFile(pathname) {
+  const rest = pathname.slice(APP_BASE_PATH.length);
+  return rest.startsWith('/_next/') || rest.startsWith('/icons/') || rest.startsWith('/.vite/')
+    || /\/[^/]+\.[a-z0-9]+$/i.test(rest);
+}
+
 function upstreamPath(pathname) {
   if (pathname === APP_BASE_PATH || pathname.startsWith(`${APP_BASE_PATH}/`))
-    return pathname === APP_BASE_PATH ? `${APP_BASE_PATH}/` : pathname;
+    return isAppFile(pathname) ? pathname : `${APP_BASE_PATH}/`;
   if (pathname.startsWith('/_next/') || pathname.startsWith('/icons/') || APP_ASSETS.has(pathname))
     return `${APP_BASE_PATH}${pathname}`;
   return `${APP_BASE_PATH}/`;
