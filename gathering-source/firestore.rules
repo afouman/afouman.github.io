@@ -710,7 +710,8 @@ service cloud.firestore {
       // Who paid an expense; optional because older expenses do not have it.
       function expensePayerValid(data) {
         return (!('paidByUid' in data) || (data.paidByUid is string && data.paidByUid.size() > 0 && data.paidByUid.size() <= 160))
-          && (!('paidByName' in data) || (data.paidByName is string && data.paidByName.size() > 0 && data.paidByName.size() <= 80));
+          && (!('paidByName' in data) || (data.paidByName is string && data.paidByName.size() > 0 && data.paidByName.size() <= 80))
+          && (!('isRefund' in data) || data.isRefund is bool);
       }
 
       match /expenses/{expenseId} {
@@ -727,7 +728,7 @@ service cloud.firestore {
           'id', 'kind', 'title', 'items', 'taxCents', 'feesCents',
           'submittedByAccountUid', 'submittedByUid', 'submittedByName',
           'submittedByRole', 'participants', 'receiptUrl', 'receiptPath', 'receiptName',
-          'paidByUid', 'paidByName', 'createdAt', 'updatedAt'
+          'paidByUid', 'paidByName', 'isRefund', 'createdAt', 'updatedAt'
         ])
         && expensePayerValid(request.resource.data)
         && request.resource.data.id == expenseId
@@ -787,7 +788,7 @@ service cloud.firestore {
           && request.resource.data.participants is list
           && request.resource.data.participants.size() <= 100
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'title', 'items', 'taxCents', 'feesCents', 'participants', 'paidByUid', 'paidByName', 'updatedAt'
+            'title', 'items', 'taxCents', 'feesCents', 'participants', 'paidByUid', 'paidByName', 'isRefund', 'updatedAt'
           ])
         )) && expensePayerValid(request.resource.data);
         allow delete: if canManageEvent(eventId) || (

@@ -6850,3 +6850,27 @@ body.chat-composer-focused .chat-float-layer {
 .expense-panel .expense-settle ul { display: grid; gap: 0.25rem; margin: 0; padding: 0 0.75rem 0.65rem; list-style: none; }
 .expense-panel .expense-settle li { display: flex; justify-content: space-between; gap: 0.6rem; color: var(--ex-muted); font-size: 0.68rem; }
 .expense-panel .expense-settle li b { color: var(--ex-ink); font-weight: 750; white-space: nowrap; }
+
+/* ---- Expenses: refunds (2026-11-29) ---- */
+.expense-panel .expense-actions { flex-wrap: wrap; }
+.expense-panel .expense-actions > button { min-width: calc(50% - 0.25rem); }
+@media (min-width: 560px) { .expense-panel .expense-actions > button { min-width: 0; } }
+.expense-panel .refund-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 0.6rem; margin-top: 0.7rem; }
+.expense-panel .refund-top > label { display: grid; gap: 0.3rem; }
+.expense-panel .refund-top > label > span, .expense-panel .refund-parts-head strong { color: var(--ex-muted); font-size: 0.66rem; font-weight: 800; }
+.expense-panel .refund-parts-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-top: 0.9rem; }
+.expense-panel .refund-parts-head button { display: inline-flex; align-items: center; gap: 0.3rem; border: 0; border-radius: 999px; background: var(--ex-accent-soft); padding: 0.35rem 0.7rem; color: var(--ex-accent); font: inherit; font-size: 0.66rem; font-weight: 850; cursor: pointer; }
+.expense-panel .refund-parts-head button:disabled { opacity: 0.5; cursor: default; }
+.expense-panel .refund-parts { display: grid; gap: 0.3rem; margin-top: 0.5rem; }
+.expense-panel .refund-parts > div { display: flex; min-height: 44px; align-items: center; justify-content: space-between; gap: 0.6rem; border-radius: 0.75rem; background: var(--ex-soft); padding: 0.3rem 0.4rem 0.3rem 0.7rem; }
+.expense-panel .refund-parts > div.selected { background: var(--ex-accent-soft); }
+.expense-panel .refund-parts label { display: flex; min-width: 0; align-items: center; gap: 0.55rem; font-size: 0.74rem; cursor: pointer; }
+.expense-panel .refund-parts label input { width: 18px; min-height: 0; height: 18px; flex: none; accent-color: var(--ex-accent); }
+.expense-panel .refund-parts label strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.expense-panel .refund-parts .money-input { width: 118px; flex: none; }
+.expense-panel .refund-parts .money-input input { background: var(--ex-card); }
+.expense-panel .refund-check strong.matches { color: #13766a; }
+.expense-panel .refund-check strong.differs { color: #b4462f; }
+.expense-panel .expense-history-title b.refund-amount { color: #13766a; }
+@media (max-width: 420px) { .expense-panel .refund-top { grid-template-columns: 1fr; } }
+.expense-panel .expense-settle li.expense-settle-why { border-bottom: 1px solid var(--ex-line); padding-bottom: 0.25rem; color: var(--ex-ink); font-weight: 750; }
