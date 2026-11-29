@@ -7066,6 +7066,12 @@ export default function Home() {
             actor={expenseActor}
             canManage={canManageCurrentEvent}
             fallbackRsvps={rsvps}
+            invitedPeople={[...hostInvitations, ...pendingHostInvitations]
+              .filter((invitation) => invitation.eventId === menu.id)
+              .map((invitation) => ({
+                id: invitation.recipientGuestUid || invitation.recipientUid,
+                name: invitation.recipientName || invitation.recipientEmail || invitation.recipientPhone || 'Invited guest',
+              }))}
             editRequest={expenseEditRequest}
             onClose={closeEventPanels}
             notify={notify}
@@ -8773,6 +8779,7 @@ function ExpensePanel({
   actor,
   canManage,
   fallbackRsvps,
+  invitedPeople,
   editRequest,
   onClose,
   notify,
@@ -8781,6 +8788,7 @@ function ExpensePanel({
   actor: ExpenseActor;
   canManage: boolean;
   fallbackRsvps: Rsvp[];
+  invitedPeople: { id: string; name: string }[];
   editRequest: { id: string; nonce: number } | null;
   onClose: () => void;
   notify: (message: string) => void;
@@ -8973,10 +8981,31 @@ function ExpensePanel({
     };
   }, [actor, fallbackRsvps, menu.id]);
 
+  // Everyone on the guest list: expense records, replies, and invitations not yet
+  // answered. People who said no or were declined are left out.
   const eligibleParticipants = useMemo(() => {
-    const filtered = participants.filter((participant) =>
-      participant.status !== 'no' && participant.approvalStatus !== 'declined');
-    if (!filtered.some((participant) => participant.id === actor.participantUid)) filtered.push({
+    const byId = new Map<string, ExpenseParticipant>();
+    const declined = new Set<string>();
+    const add = (participant: ExpenseParticipant) => {
+      if (!participant.id || declined.has(participant.id)) return;
+      if (participant.status === 'no' || participant.approvalStatus === 'declined') {
+        declined.add(participant.id);
+        byId.delete(participant.id);
+        return;
+      }
+      if (!byId.has(participant.id)) byId.set(participant.id, participant);
+    };
+    participants.forEach(add);
+    fallbackRsvps.forEach((rsvp) => {
+      const base = { accountUid: '', primaryGuestUid: rsvp.guestUid, status: rsvp.status, approvalStatus: approvalStatus(rsvp), createdAt: rsvp.createdAt };
+      add({ ...base, id: rsvp.guestUid, name: rsvp.guestName, role: 'guest' });
+      (rsvp.companions || []).forEach((companion, index) => add({ ...base, id: companionParticipantId(rsvp.guestUid, index), name: companionName(companion), role: 'companion' }));
+    });
+    invitedPeople.forEach((person) => add({
+      id: person.id, accountUid: '', primaryGuestUid: person.id, name: person.name,
+      role: 'guest', status: 'invited', approvalStatus: 'pending', createdAt: 0,
+    }));
+    if (!byId.has(actor.participantUid)) byId.set(actor.participantUid, {
       id: actor.participantUid,
       accountUid: actor.accountUid,
       primaryGuestUid: actor.participantUid,
@@ -8986,21 +9015,35 @@ function ExpensePanel({
       approvalStatus: 'approved',
       createdAt: 0,
     });
-    return filtered.sort((left, right) =>
+    return [...byId.values()].sort((left, right) =>
       Number(right.role === 'host') - Number(left.role === 'host') || left.name.localeCompare(right.name));
-  }, [actor, participants]);
+  }, [actor, fallbackRsvps, invitedPeople, participants]);
+  // People added by name: the event's list plus anyone added to an earlier expense,
+  // one entry per name, minus guest-list names.
+  const outsiderPool = useMemo<ExpenseSplitParticipant[]>(() => {
+    const seen = new Set(eligibleParticipants.map((participant) => participant.name.trim().toLowerCase()));
+    const pool: ExpenseSplitParticipant[] = [];
+    [...splitGroup.outsiders, ...expenses.flatMap((expense) => (expense.participants || []).filter((participant) => participant.role === 'external'))]
+      .forEach((participant) => {
+        const key = participant.name.trim().toLowerCase();
+        if (!key || seen.has(key)) return;
+        seen.add(key);
+        pool.push({ id: participant.id, name: participant.name, role: 'external' });
+      });
+    return pool;
+  }, [eligibleParticipants, expenses, splitGroup.outsiders]);
   const groupMembers = useMemo<ExpenseSplitParticipant[]>(() => [
-    ...eligibleParticipants.filter((participant) => !splitGroup.excluded.includes(participant.id)).map(({ id, name, role }) => ({ id, name, role })),
-    ...splitGroup.outsiders,
-  ], [eligibleParticipants, splitGroup]);
+    ...eligibleParticipants.map(({ id, name, role }) => ({ id, name, role })),
+    ...outsiderPool,
+  ].filter((participant) => !splitGroup.excluded.includes(participant.id)), [eligibleParticipants, outsiderPool, splitGroup.excluded]);
   const draftParticipants = useMemo<ExpenseSplitParticipant[]>(() => {
     const all = [
       ...eligibleParticipants.map(({ id, name, role }) => ({ id, name, role })),
-      ...splitGroup.outsiders,
+      ...outsiderPool,
       ...outsideParticipants,
     ];
     return [...new Map(all.map((participant) => [participant.id, participant])).values()];
-  }, [eligibleParticipants, outsideParticipants, splitGroup.outsiders]);
+  }, [eligibleParticipants, outsideParticipants, outsiderPool]);
 
   const saveSplitGroup = async (next: { excluded: string[]; outsiders: ExpenseSplitParticipant[] }) => {
     const previous = splitGroup;
@@ -9033,7 +9076,9 @@ function ExpensePanel({
     if (!name) return null;
     const existing = draftParticipants.find((participant) => participant.name.localeCompare(name, undefined, { sensitivity: 'accent' }) === 0);
     if (existing) {
-      if (splitGroup.excluded.includes(existing.id))
+      if (existing.role === 'external' && !splitGroup.outsiders.some((participant) => participant.id === existing.id))
+        void saveSplitGroup({ outsiders: [...splitGroup.outsiders, existing], excluded: splitGroup.excluded.filter((id) => id !== existing.id) });
+      else if (splitGroup.excluded.includes(existing.id))
         void saveSplitGroup({ ...splitGroup, excluded: splitGroup.excluded.filter((id) => id !== existing.id) });
       return existing;
     }
@@ -9046,7 +9091,10 @@ function ExpensePanel({
     return participant;
   };
   const removeGroupOutsider = (participantUid: string) =>
-    void saveSplitGroup({ ...splitGroup, outsiders: splitGroup.outsiders.filter((participant) => participant.id !== participantUid) });
+    void saveSplitGroup({
+      outsiders: splitGroup.outsiders.filter((participant) => participant.id !== participantUid),
+      excluded: [...new Set([...splitGroup.excluded, participantUid])],
+    });
 
   const newDraftItem = (people: ExpenseSplitParticipant[] = groupMembers): DraftItem => ({
     id: crypto.randomUUID(),
@@ -9386,7 +9434,7 @@ function ExpensePanel({
                 {included ? <Check size={13} /> : <Square size={13} />}{participant.name}{participant.role === 'host' ? ' · Host' : participant.status === 'invited' ? ' · Invited' : participant.status === 'maybe' ? ' · Maybe' : ''}
               </button>;
             })}
-            {splitGroup.outsiders.map((participant) => <span key={participant.id} className="included outsider"><Check size={13} />{participant.name}<button type="button" onClick={() => removeGroupOutsider(participant.id)} aria-label={`Remove ${participant.name} from the split group`}><XCircle size={13} /></button></span>)}
+            {outsiderPool.filter((participant) => !splitGroup.excluded.includes(participant.id)).map((participant) => <span key={participant.id} className="included outsider"><Check size={13} />{participant.name}<button type="button" onClick={() => removeGroupOutsider(participant.id)} aria-label={`Remove ${participant.name} from the split group`}><XCircle size={13} /></button></span>)}
           </div>
           <div className="expense-add-outsider">
             <label><span>Add someone not on the guest list</span><input value={groupName} onChange={(event) => setGroupName(event.target.value)} placeholder="Name" maxLength={80} onKeyDown={(event) => {
