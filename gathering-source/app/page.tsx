@@ -600,41 +600,42 @@ const parseMoneyCents = (value: string) => {
   return Number.isFinite(amount) && amount >= 0 ? Math.round(amount * 100) : 0;
 };
 const companionParticipantId = (guestUid: string, index: number) => `${guestUid}--companion-${index + 1}`;
-const allocateCents = (amountCents: number, allocations: ExpenseAllocation[]) => {
-  const active = allocations
-    .filter((allocation) => allocation.multiplier > 0)
-    .map((allocation) => ({ ...allocation, multiplier: Math.max(1, Math.round(allocation.multiplier)) }));
-  const result: Record<string, number> = {};
-  const totalWeight = active.reduce((sum, allocation) => sum + allocation.multiplier, 0);
-  if (!totalWeight || amountCents <= 0) return result;
-  let assigned = 0;
-  active.forEach((allocation) => {
-    const share = Math.floor(amountCents * allocation.multiplier / totalWeight);
-    result[allocation.participantUid] = (result[allocation.participantUid] || 0) + share;
-    assigned += share;
-  });
-  let remainder = amountCents - assigned;
-  for (let index = 0; remainder > 0; index = (index + 1) % active.length, remainder -= 1) {
-    const participantUid = active[index].participantUid;
-    result[participantUid] = (result[participantUid] || 0) + 1;
-  }
-  return result;
-};
+// Splits each item on its own. Leftover cents go round robin: one cent to each
+// person in turn, continuing where the previous item stopped, and skipping people
+// who are not on the item, so the extra cents are spread over everybody.
 const expenseShares = (expense: EventExpense) => {
   const shares: Record<string, number> = {};
-  expense.items.forEach((item) => {
-    Object.entries(allocateCents(item.amountCents, item.allocations)).forEach(([participantUid, cents]) => {
-      shares[participantUid] = (shares[participantUid] || 0) + cents;
-    });
-  });
-  const extras = Math.max(0, expense.taxCents) + Math.max(0, expense.feesCents);
-  const weighted = Object.entries(shares).map(([participantUid, cents]) => ({
-    participantUid,
-    multiplier: Math.max(1, cents),
+  const order: string[] = [];
+  expense.items.forEach((item) => item.allocations.forEach((allocation) => {
+    if (allocation.multiplier > 0 && !order.includes(allocation.participantUid)) order.push(allocation.participantUid);
   }));
-  Object.entries(allocateCents(extras, weighted)).forEach(([participantUid, cents]) => {
-    shares[participantUid] = (shares[participantUid] || 0) + cents;
-  });
+  let turn = 0;
+  const split = (amountCents: number, weights: { participantUid: string; weight: number }[]) => {
+    const active = weights.filter((entry) => entry.weight > 0);
+    const totalWeight = active.reduce((sum, entry) => sum + entry.weight, 0);
+    if (!totalWeight || amountCents <= 0) return;
+    let left = amountCents;
+    active.forEach((entry) => {
+      const share = Math.floor(amountCents * entry.weight / totalWeight);
+      shares[entry.participantUid] = (shares[entry.participantUid] || 0) + share;
+      left -= share;
+    });
+    const onItem = new Set(active.map((entry) => entry.participantUid));
+    while (left > 0) {
+      const participantUid = order[turn % order.length];
+      turn += 1;
+      if (!onItem.has(participantUid)) continue;
+      shares[participantUid] = (shares[participantUid] || 0) + 1;
+      left -= 1;
+    }
+  };
+  expense.items.forEach((item) => split(item.amountCents, item.allocations.map((allocation) => ({
+    participantUid: allocation.participantUid,
+    weight: allocation.multiplier > 0 ? Math.max(1, Math.round(allocation.multiplier)) : 0,
+  }))));
+  // Tax and fees follow each person's item share, with the same turn order.
+  const extras = Math.max(0, expense.taxCents) + Math.max(0, expense.feesCents);
+  split(extras, Object.entries(shares).map(([participantUid, cents]) => ({ participantUid, weight: Math.max(0, cents) })));
   return shares;
 };
 const expenseTotal = (expense: Pick<EventExpense, 'items' | 'taxCents' | 'feesCents'>) =>
