@@ -630,6 +630,20 @@ service cloud.firestore {
         allow delete: if canManageEvent(eventId) || ownsGuestIdentity(resource.data.guestUid);
       }
 
+      // The event's split group: invited people left out of new expenses, and
+      // people added by name who are not on the guest list.
+      match /expense-settings/{settingId} {
+        allow read: if canManageEvent(eventId) || guestCanUseExpenses(eventId);
+        allow create, update: if (canManageEvent(eventId) || guestCanUseExpenses(eventId))
+          && settingId == 'split-group'
+          && request.resource.data.keys().hasOnly(['excluded', 'outsiders', 'updatedAt'])
+          && request.resource.data.excluded is list
+          && request.resource.data.excluded.size() <= 200
+          && request.resource.data.outsiders is list
+          && request.resource.data.outsiders.size() <= 100
+          && request.resource.data.updatedAt == request.time;
+      }
+
       match /expense-participants/{participantId} {
         allow read: if canManageEvent(eventId) || guestCanUseExpenses(eventId) || (
           signedIn() && resource.data.accountUid == request.auth.uid

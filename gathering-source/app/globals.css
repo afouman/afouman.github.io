@@ -6370,9 +6370,9 @@ html.game-overlay-open, body.game-overlay-open { overflow: hidden; overscroll-be
 .expense-composer > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
 .expense-composer > header h3 { margin-top: 0.15rem; font-size: 1.65rem; }
 .expense-composer > header > button { color: #8f4946; font-size: 0.68rem; font-weight: 850; }
-.expense-composer label > span, .expense-extras > div > span { display: block; margin-bottom: 0.35rem; color: rgb(23 54 59 / 0.55); font-size: 0.59rem; font-weight: 900; letter-spacing: 0.06em; text-transform: uppercase; }
-.expense-composer input { width: 100%; min-height: 46px; border: 1px solid rgb(18 59 66 / 0.11); border-radius: 0.8rem; background: #f5f1e9; padding: 0.7rem 0.8rem; color: #172f32; font-size: 16px; outline: 0; }
-.expense-composer input:focus { border-color: #279887; box-shadow: 0 0 0 3px rgb(39 152 135 / 0.12); }
+.expense-composer label > span, .split-group label > span, .expense-extras > div > span { display: block; margin-bottom: 0.35rem; color: rgb(23 54 59 / 0.55); font-size: 0.59rem; font-weight: 900; letter-spacing: 0.06em; text-transform: uppercase; }
+.expense-composer input, .split-group input { width: 100%; min-height: 46px; border: 1px solid rgb(18 59 66 / 0.11); border-radius: 0.8rem; background: #f5f1e9; padding: 0.7rem 0.8rem; color: #172f32; font-size: 16px; outline: 0; }
+.expense-composer input:focus, .split-group input:focus { border-color: #279887; box-shadow: 0 0 0 3px rgb(39 152 135 / 0.12); }
 .expense-title-field { display: block; margin-top: 1rem; }
 .expense-item-list { display: grid; gap: 0.7rem; margin-top: 0.85rem; }
 .expense-item-editor { overflow: hidden; border: 1px solid rgb(18 59 66 / 0.1); border-radius: 1rem; background: #faf7f0; }
@@ -6684,3 +6684,14 @@ body.chat-composer-focused .chat-float-layer {
 .receipt-viewer { position: fixed; z-index: 2000; inset: 0; display: grid; place-items: center; background: rgb(3 12 14 / 0.9); padding: 3rem 1rem 1rem; }
 .receipt-viewer img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 0.5rem; }
 .receipt-viewer button { position: absolute; top: max(0.8rem, env(safe-area-inset-top)); right: 0.9rem; color: #fff; }
+
+/* Event split group */
+.split-group { margin: 0 1.5rem; border-radius: 1rem; background: #fffdf8; border: 1px solid rgb(18 59 66 / 0.11); padding: 0.85rem; color: #17363b; }
+.split-group header strong { display: block; font-size: 0.78rem; }
+.split-group header small { display: block; margin-top: 0.15rem; color: rgb(23 54 59 / 0.55); font-size: 0.62rem; line-height: 1.4; }
+.split-group-people { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.7rem 0; }
+.split-group-people > button, .split-group-people > span { display: inline-flex; align-items: center; gap: 0.3rem; border: 1px solid rgb(18 59 66 / 0.14); border-radius: 999px; background: #f2eee5; padding: 0.42rem 0.65rem; color: rgb(23 54 59 / 0.5); font-size: 0.66rem; font-weight: 800; text-decoration: line-through; }
+.split-group-people > .included { border-color: transparent; background: #dcefe9; color: #176d64; text-decoration: none; }
+.split-group-people > span button { display: grid; place-items: center; color: inherit; }
+.split-group .expense-add-outsider { margin: 0; }
+@media (max-width: 640px) { .split-group { margin: 0 1rem; } }

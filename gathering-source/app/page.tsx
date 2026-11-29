@@ -590,6 +590,7 @@ type Receipt = {
   expiresAt: number;
 };
 const expensePreviewKey = (eventId: string) => `gather-demo-expenses:${eventId}`;
+const splitGroupPreviewKey = (eventId: string) => `gather-demo-split-group:${eventId}`;
 const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const formatCents = (cents: number) => money.format(Math.max(0, cents) / 100);
 const formatBalance = (cents: number) => cents < 0
@@ -8796,6 +8797,10 @@ function ExpensePanel({
   const [expandedItemId, setExpandedItemId] = useState('');
   const [outsideParticipants, setOutsideParticipants] = useState<ExpenseSplitParticipant[]>([]);
   const [outsideParticipantName, setOutsideParticipantName] = useState('');
+  // The event's split group: invited people someone unticked, and people added by
+  // name who are not on the guest list. New expenses start with this group.
+  const [splitGroup, setSplitGroup] = useState<{ excluded: string[]; outsiders: ExpenseSplitParticipant[] }>({ excluded: [], outsiders: [] });
+  const [groupName, setGroupName] = useState('');
   const [busy, setBusy] = useState(false);
   const [mobileDevice, setMobileDevice] = useState(false);
   const receiptInputRef = useRef<HTMLInputElement>(null);
@@ -8912,11 +8917,14 @@ function ExpensePanel({
       queueMicrotask(() => {
         setParticipants(unique);
         setExpenses(JSON.parse(localStorage.getItem(expensePreviewKey(menu.id)) || '[]') as EventExpense[]);
+        const savedGroup = JSON.parse(localStorage.getItem(splitGroupPreviewKey(menu.id)) || 'null') as { excluded?: string[]; outsiders?: ExpenseSplitParticipant[] } | null;
+        setSplitGroup({ excluded: savedGroup?.excluded || [], outsiders: savedGroup?.outsiders || [] });
       });
       return;
     }
     let stopParticipants = () => {};
     let stopExpenses = () => {};
+    let stopGroup = () => {};
     void (async () => {
       const [{ getApp }, store] = await Promise.all([
         import('firebase/app'), import('firebase/firestore'),
@@ -8946,10 +8954,22 @@ function ExpensePanel({
           } as EventExpense;
         }).sort((left, right) => right.createdAt - left.createdAt)),
       );
+      stopGroup = store.onSnapshot(
+        store.doc(db, 'events', menu.id, 'expense-settings', 'split-group'),
+        (snapshot) => {
+          const data = snapshot.data();
+          setSplitGroup({
+            excluded: Array.isArray(data?.excluded) ? data.excluded as string[] : [],
+            outsiders: Array.isArray(data?.outsiders) ? (data.outsiders as { id: string; name: string }[]).map(({ id, name }) => ({ id, name, role: 'external' as const })) : [],
+          });
+        },
+        () => setSplitGroup({ excluded: [], outsiders: [] }),
+      );
     })().catch(() => setExpenses([]));
     return () => {
       stopParticipants();
       stopExpenses();
+      stopGroup();
     };
   }, [actor, fallbackRsvps, menu.id]);
 
@@ -8969,12 +8989,66 @@ function ExpensePanel({
     return filtered.sort((left, right) =>
       Number(right.role === 'host') - Number(left.role === 'host') || left.name.localeCompare(right.name));
   }, [actor, participants]);
-  const draftParticipants = useMemo<ExpenseSplitParticipant[]>(() => [
-    ...eligibleParticipants.map(({ id, name, role }) => ({ id, name, role })),
-    ...outsideParticipants,
-  ], [eligibleParticipants, outsideParticipants]);
+  const groupMembers = useMemo<ExpenseSplitParticipant[]>(() => [
+    ...eligibleParticipants.filter((participant) => !splitGroup.excluded.includes(participant.id)).map(({ id, name, role }) => ({ id, name, role })),
+    ...splitGroup.outsiders,
+  ], [eligibleParticipants, splitGroup]);
+  const draftParticipants = useMemo<ExpenseSplitParticipant[]>(() => {
+    const all = [
+      ...eligibleParticipants.map(({ id, name, role }) => ({ id, name, role })),
+      ...splitGroup.outsiders,
+      ...outsideParticipants,
+    ];
+    return [...new Map(all.map((participant) => [participant.id, participant])).values()];
+  }, [eligibleParticipants, outsideParticipants, splitGroup.outsiders]);
 
-  const newDraftItem = (people: ExpenseSplitParticipant[] = eligibleParticipants): DraftItem => ({
+  const saveSplitGroup = async (next: { excluded: string[]; outsiders: ExpenseSplitParticipant[] }) => {
+    const previous = splitGroup;
+    setSplitGroup(next);
+    const record = { excluded: next.excluded.slice(0, 200), outsiders: next.outsiders.slice(0, 100).map(({ id, name }) => ({ id, name })) };
+    try {
+      if (!firebaseConfigured) {
+        localStorage.setItem(splitGroupPreviewKey(menu.id), JSON.stringify(next));
+        return;
+      }
+      const [{ getApp }, store] = await Promise.all([import('firebase/app'), import('firebase/firestore')]);
+      await store.setDoc(store.doc(store.getFirestore(getApp()), 'events', menu.id, 'expense-settings', 'split-group'), {
+        ...record,
+        updatedAt: store.serverTimestamp(),
+      });
+    } catch {
+      setSplitGroup(previous);
+      notify('The split group could not be saved. Try again.');
+    }
+  };
+  const toggleGroupMember = (participantUid: string) => {
+    const excluded = splitGroup.excluded.includes(participantUid)
+      ? splitGroup.excluded.filter((id) => id !== participantUid)
+      : [...splitGroup.excluded, participantUid];
+    void saveSplitGroup({ ...splitGroup, excluded });
+  };
+  // Adds a name to the event's split group, or returns the person already there.
+  const addGroupOutsider = (rawName: string) => {
+    const name = rawName.trim().replace(/\s+/g, ' ').slice(0, 80);
+    if (!name) return null;
+    const existing = draftParticipants.find((participant) => participant.name.localeCompare(name, undefined, { sensitivity: 'accent' }) === 0);
+    if (existing) {
+      if (splitGroup.excluded.includes(existing.id))
+        void saveSplitGroup({ ...splitGroup, excluded: splitGroup.excluded.filter((id) => id !== existing.id) });
+      return existing;
+    }
+    if (splitGroup.outsiders.length >= 100) {
+      notify('The split group is full');
+      return null;
+    }
+    const participant: ExpenseSplitParticipant = { id: `external-${crypto.randomUUID()}`, name, role: 'external' };
+    void saveSplitGroup({ ...splitGroup, outsiders: [...splitGroup.outsiders, participant] });
+    return participant;
+  };
+  const removeGroupOutsider = (participantUid: string) =>
+    void saveSplitGroup({ ...splitGroup, outsiders: splitGroup.outsiders.filter((participant) => participant.id !== participantUid) });
+
+  const newDraftItem = (people: ExpenseSplitParticipant[] = groupMembers): DraftItem => ({
     id: crypto.randomUUID(),
     name: '',
     amount: '',
@@ -8983,7 +9057,7 @@ function ExpensePanel({
   const beginManualExpense = () => {
     setReceiptDraft(null);
     setReceiptError('');
-    const item = newDraftItem(eligibleParticipants);
+    const item = newDraftItem(groupMembers);
     setTitle('');
     setTax('');
     setFees('');
@@ -8997,32 +9071,18 @@ function ExpensePanel({
   const updateItem = (itemId: string, build: (item: DraftItem) => DraftItem) =>
     setItems((current) => current.map((item) => item.id === itemId ? build(item) : item));
   const addOutsideParticipant = (itemId?: string) => {
-    const name = outsideParticipantName.trim().replace(/\s+/g, ' ');
-    if (!name) {
+    if (!outsideParticipantName.trim()) {
       notify('Enter the person’s name');
       return;
     }
-    const existing = draftParticipants.find((participant) => participant.name.localeCompare(name, undefined, { sensitivity: 'accent' }) === 0);
-    if (existing) {
-      if (itemId)
-        updateItem(itemId, (current) => ({ ...current, allocations: { ...current.allocations, [existing.id]: current.allocations[existing.id] || 1 } }));
-      else
-        setItems((current) => current.map((item) => ({ ...item, allocations: { ...item.allocations, [existing.id]: item.allocations[existing.id] || 1 } })));
-      setOutsideParticipantName('');
-      notify(`${existing.name} is included in ${itemId ? 'this item' : 'the expense'}`);
-      return;
-    }
-    const participant: ExpenseSplitParticipant = {
-      id: `external-${crypto.randomUUID()}`,
-      name,
-      role: 'external',
-    };
-    setOutsideParticipants((current) => [...current, participant]);
+    const participant = addGroupOutsider(outsideParticipantName);
+    if (!participant) return;
     if (itemId)
-      updateItem(itemId, (current) => ({ ...current, allocations: { ...current.allocations, [participant.id]: 1 } }));
+      updateItem(itemId, (current) => ({ ...current, allocations: { ...current.allocations, [participant.id]: current.allocations[participant.id] || 1 } }));
     else
-      setItems((current) => current.map((item) => ({ ...item, allocations: { ...item.allocations, [participant.id]: 1 } })));
+      setItems((current) => current.map((item) => ({ ...item, allocations: { ...item.allocations, [participant.id]: item.allocations[participant.id] || 1 } })));
     setOutsideParticipantName('');
+    notify(`${participant.name} is in this expense and the event’s split group`);
   };
   const removeOutsideParticipant = (participantUid: string) => {
     setOutsideParticipants((current) => current.filter((participant) => participant.id !== participantUid));
@@ -9048,8 +9108,9 @@ function ExpensePanel({
     setTax(expense.taxCents ? (expense.taxCents / 100).toFixed(2) : '');
     setFees(expense.feesCents ? (expense.feesCents / 100).toFixed(2) : '');
     const currentParticipantIds = new Set(eligibleParticipants.map((participant) => participant.id));
+    const groupOutsiderIds = new Set(splitGroup.outsiders.map((participant) => participant.id));
     setOutsideParticipants(savedParticipants.filter((participant) =>
-      participant.role === 'external' || !currentParticipantIds.has(participant.id)));
+      (participant.role === 'external' || !currentParticipantIds.has(participant.id)) && !groupOutsiderIds.has(participant.id)));
     setOutsideParticipantName('');
     setItems(expense.items.map((item) => ({
       id: item.id,
@@ -9184,7 +9245,7 @@ function ExpensePanel({
   // Fills the expense editor from a reading, or from just the photo to type by hand.
   const openReceiptDraft = (image: string, name: string, reading: ReadReceipt | null) => {
     const draft = (itemName: string, amountCents: number): DraftItem => ({
-      ...newDraftItem(eligibleParticipants),
+      ...newDraftItem(groupMembers),
       name: itemName,
       amount: amountCents ? (amountCents / 100).toFixed(2) : '',
     });
@@ -9316,6 +9377,28 @@ function ExpensePanel({
           </div>
         </section>
 
+        <section className="split-group" aria-label="Who's splitting">
+          <header><strong>Who’s splitting</strong><small>New receipts and expenses start with everyone ticked here. You can still change each item.</small></header>
+          <div className="split-group-people">
+            {eligibleParticipants.map((participant) => {
+              const included = !splitGroup.excluded.includes(participant.id);
+              return <button key={participant.id} type="button" className={included ? 'included' : ''} aria-pressed={included} onClick={() => toggleGroupMember(participant.id)}>
+                {included ? <Check size={13} /> : <Square size={13} />}{participant.name}{participant.role === 'host' ? ' · Host' : participant.status === 'invited' ? ' · Invited' : participant.status === 'maybe' ? ' · Maybe' : ''}
+              </button>;
+            })}
+            {splitGroup.outsiders.map((participant) => <span key={participant.id} className="included outsider"><Check size={13} />{participant.name}<button type="button" onClick={() => removeGroupOutsider(participant.id)} aria-label={`Remove ${participant.name} from the split group`}><XCircle size={13} /></button></span>)}
+          </div>
+          <div className="expense-add-outsider">
+            <label><span>Add someone not on the guest list</span><input value={groupName} onChange={(event) => setGroupName(event.target.value)} placeholder="Name" maxLength={80} onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                if (addGroupOutsider(groupName)) setGroupName('');
+              }
+            }} /></label>
+            <button type="button" onClick={() => { if (addGroupOutsider(groupName)) setGroupName(''); }} disabled={!groupName.trim()}><Plus size={15} /> Add</button>
+          </div>
+        </section>
+
         <section className="expense-actions" aria-label="Add an expense">
           <button type="button" onClick={beginManualExpense} disabled={busy}><Calculator size={18} /><span><strong>Add manually</strong><small>Items, tax, fees and weighted shares</small></span></button>
           <button type="button" onClick={() => receiptInputRef.current?.click()} disabled={busy}><Upload size={18} /><span><strong>Upload receipt</strong><small>Gemini itemizes it for you to split</small></span></button>
@@ -9361,7 +9444,7 @@ function ExpensePanel({
           </div>}
           <label className="expense-title-field"><span>Expense name</span><input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Groceries, movie tickets…" /></label>
           <div className="expense-add-outsider expense-add-outsider-global">
-            <label><span>Add someone without a Nights account</span><input value={outsideParticipantName} onChange={(event) => setOutsideParticipantName(event.target.value)} placeholder="Name (for this expense only)" maxLength={80} onKeyDown={(event) => {
+            <label><span>Add someone not on the guest list</span><input value={outsideParticipantName} onChange={(event) => setOutsideParticipantName(event.target.value)} placeholder="Name (joins the event’s split group)" maxLength={80} onKeyDown={(event) => {
               if (event.key === 'Enter') {
                 event.preventDefault();
                 addOutsideParticipant();
