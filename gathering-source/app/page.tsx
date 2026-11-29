@@ -8837,6 +8837,7 @@ function ExpensePanel({
   const [refundAmount, setRefundAmount] = useState('');
   const [refundCard, setRefundCard] = useState('');
   const [refundParts, setRefundParts] = useState<Record<string, string>>({});
+  const [refundPartsTyped, setRefundPartsTyped] = useState(false);
   const refundComposerRef = useRef<HTMLElement | null>(null);
   // The event's split group: invited people someone unticked, and people added by
   // name who are not on the guest list. New expenses start with this group.
@@ -9424,6 +9425,7 @@ function ExpensePanel({
     setRefundParts(expense
       ? Object.fromEntries(Object.entries(expenseShares(expense)).map(([participantUid, cents]) => [participantUid, (cents / 100).toFixed(2)]))
       : {});
+    setRefundPartsTyped(Boolean(expense));
     setRefundOpen(true);
     requestAnimationFrame(() => refundComposerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   };
@@ -9431,26 +9433,54 @@ function ExpensePanel({
     setRefundOpen(false);
     setRefundId('');
   };
-  // Splits the refund evenly over the people ticked (everyone if nobody is),
-  // handing leftover cents out one at a time.
-  const splitRefundEvenly = () => {
-    const amountCents = parseMoneyCents(refundAmount);
-    const ticked = Object.keys(refundParts);
-    const people = ticked.length ? ticked : groupMembers.map((participant) => participant.id);
-    if (!people.length || amountCents <= 0) return;
+  // Even parts of an amount, leftover cents handed out one at a time.
+  const evenParts = (amountCents: number, people: string[]) => {
     const base = Math.floor(amountCents / people.length);
     let left = amountCents - base * people.length;
-    setRefundParts(Object.fromEntries(people.map((participantUid) => {
+    return Object.fromEntries(people.map((participantUid) => {
       const cents = base + (left > 0 ? 1 : 0);
       if (left > 0) left -= 1;
-      return [participantUid, (cents / 100).toFixed(2)];
-    })));
+      return [participantUid, cents];
+    }));
+  };
+  // Splits the refund evenly over the people ticked (everyone if nobody is).
+  const splitRefundEvenly = (ticked = Object.keys(refundParts), amount = refundAmount) => {
+    const amountCents = parseMoneyCents(amount);
+    const people = ticked.length ? ticked : groupMembers.map((participant) => participant.id);
+    if (!people.length || amountCents <= 0) {
+      setRefundParts(Object.fromEntries(ticked.map((participantUid) => [participantUid, ''])));
+      return;
+    }
+    setRefundParts(Object.fromEntries(Object.entries(evenParts(amountCents, people)).map(([participantUid, cents]) => [participantUid, (cents / 100).toFixed(2)])));
+  };
+  // Ticking or unticking someone re-splits evenly, unless amounts were typed by hand.
+  const toggleRefundPerson = (participantUid: string, ticked: boolean) => {
+    const people = ticked
+      ? [...Object.keys(refundParts).filter((id) => id !== participantUid), participantUid]
+      : Object.keys(refundParts).filter((id) => id !== participantUid);
+    if (!refundPartsTyped) {
+      if (people.length) splitRefundEvenly(people);
+      else setRefundParts({});
+      return;
+    }
+    setRefundParts((current) => {
+      const next = { ...current };
+      if (ticked) next[participantUid] = '';
+      else delete next[participantUid];
+      return next;
+    });
   };
   const saveRefund = async () => {
     const amountCents = parseMoneyCents(refundAmount);
-    const parts = Object.entries(refundParts)
-      .map(([participantUid, value]) => ({ participantUid, cents: parseMoneyCents(value) }))
-      .filter((part) => part.cents > 0);
+    // People ticked with no amount share whatever is left over.
+    const typed = Object.entries(refundParts).filter(([, value]) => parseMoneyCents(value) > 0);
+    const blank = Object.keys(refundParts).filter((participantUid) => !(parseMoneyCents(refundParts[participantUid]) > 0));
+    const typedTotal = typed.reduce((sum, [, value]) => sum + parseMoneyCents(value), 0);
+    const filled = blank.length && amountCents > typedTotal ? evenParts(amountCents - typedTotal, blank) : {};
+    const parts = [
+      ...typed.map(([participantUid, value]) => ({ participantUid, cents: parseMoneyCents(value) })),
+      ...Object.entries(filled).map(([participantUid, cents]) => ({ participantUid, cents })),
+    ].filter((part) => part.cents > 0);
     const assigned = parts.reduce((sum, part) => sum + part.cents, 0);
     if (!refundTitle.trim()) return notify('Say what was refunded');
     if (amountCents <= 0) return notify('Enter the refunded amount');
@@ -9485,8 +9515,9 @@ function ExpensePanel({
       });
       closeRefund();
       notify(existing ? 'Refund updated' : 'Refund added');
-    } catch {
-      notify('The refund could not be saved.');
+    } catch (error) {
+      console.error('Refund save failed', error);
+      notify(`The refund could not be saved: ${error instanceof Error ? error.message : 'unknown error'}`);
     } finally {
       setBusy(false);
     }
@@ -9782,28 +9813,31 @@ function ExpensePanel({
 
         {refundOpen && (() => {
           const amountCents = parseMoneyCents(refundAmount);
-          const assigned = Object.values(refundParts).reduce((sum, value) => sum + parseMoneyCents(value), 0);
+          const typedSum = Object.values(refundParts).reduce((sum, value) => sum + parseMoneyCents(value), 0);
+          const hasBlank = Object.values(refundParts).some((value) => !(parseMoneyCents(value) > 0));
+          const assigned = hasBlank && amountCents > typedSum ? amountCents : typedSum;
           return <section ref={refundComposerRef} className="expense-composer refund-composer">
             <header><div><p className="eyebrow">Refund</p><h3 className="font-display">{refundId ? 'Update the refund' : 'Split a refund'}</h3></div><button type="button" onClick={closeRefund} disabled={busy}>Cancel</button></header>
             <label className="expense-title-field"><span>What was refunded</span><input value={refundTitle} onChange={(event) => setRefundTitle(event.target.value)} placeholder="Returned tickets, deposit…" maxLength={120} /></label>
             <div className="refund-top">
-              <label><span>Amount refunded</span><div className="money-input"><DollarSign size={14} /><input inputMode="decimal" value={refundAmount} onChange={(event) => setRefundAmount(event.target.value)} placeholder="0.00" /></div></label>
+              <label><span>Amount refunded</span><div className="money-input"><DollarSign size={14} /><input inputMode="decimal" value={refundAmount} onChange={(event) => {
+                setRefundAmount(event.target.value);
+                if (!refundPartsTyped && Object.keys(refundParts).length) splitRefundEvenly(Object.keys(refundParts), event.target.value);
+              }} placeholder="0.00" /></div></label>
               <label className="expense-paid-by"><span>Refunded to whose card</span><select value={refundCard || actor.participantUid} onChange={(event) => setRefundCard(event.target.value)}>
                 {payerOptions.map((participant) => <option key={participant.id} value={participant.id}>{participant.id === actor.participantUid ? `${participant.name} (you)` : participant.name}</option>)}
               </select></label>
             </div>
-            <div className="refund-parts-head"><strong>Who gets how much</strong><button type="button" onClick={splitRefundEvenly} disabled={amountCents <= 0}><Calculator size={14} /> Split evenly{Object.keys(refundParts).length ? ' between ticked' : ''}</button></div>
+            <div className="refund-parts-head"><strong>Who gets how much</strong><button type="button" onClick={() => { setRefundPartsTyped(false); splitRefundEvenly(); }} disabled={amountCents <= 0}><Calculator size={14} /> Split evenly{Object.keys(refundParts).length ? ' between ticked' : ''}</button></div>
             <div className="refund-parts">
               {payerOptions.map((participant) => {
                 const ticked = participant.id in refundParts;
                 return <div key={participant.id} className={ticked ? 'selected' : ''}>
-                  <label><input type="checkbox" checked={ticked} onChange={(event) => setRefundParts((current) => {
-                    const next = { ...current };
-                    if (event.target.checked) next[participant.id] = '';
-                    else delete next[participant.id];
-                    return next;
-                  })} /><strong>{participant.name}</strong></label>
-                  {ticked && <div className="money-input"><DollarSign size={14} /><input inputMode="decimal" aria-label={`${participant.name}’s part`} value={refundParts[participant.id]} onChange={(event) => setRefundParts((current) => ({ ...current, [participant.id]: event.target.value }))} placeholder="0.00" /></div>}
+                  <label><input type="checkbox" checked={ticked} onChange={(event) => toggleRefundPerson(participant.id, event.target.checked)} /><strong>{participant.name}</strong></label>
+                  {ticked && <div className="money-input"><DollarSign size={14} /><input inputMode="decimal" aria-label={`${participant.name}’s part`} value={refundParts[participant.id]} onChange={(event) => {
+                    setRefundPartsTyped(true);
+                    setRefundParts((current) => ({ ...current, [participant.id]: event.target.value }));
+                  }} placeholder="auto" /></div>}
                 </div>;
               })}
             </div>
