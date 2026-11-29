@@ -707,6 +707,12 @@ service cloud.firestore {
         );
       }
 
+      // Who paid an expense; optional because older expenses do not have it.
+      function expensePayerValid(data) {
+        return (!('paidByUid' in data) || (data.paidByUid is string && data.paidByUid.size() > 0 && data.paidByUid.size() <= 160))
+          && (!('paidByName' in data) || (data.paidByName is string && data.paidByName.size() > 0 && data.paidByName.size() <= 80));
+      }
+
       match /expenses/{expenseId} {
         allow read: if canManageEvent(eventId) || guestCanUseExpenses(eventId) || (
           signedIn() && resource.data.submittedByAccountUid == request.auth.uid
@@ -721,8 +727,9 @@ service cloud.firestore {
           'id', 'kind', 'title', 'items', 'taxCents', 'feesCents',
           'submittedByAccountUid', 'submittedByUid', 'submittedByName',
           'submittedByRole', 'participants', 'receiptUrl', 'receiptPath', 'receiptName',
-          'createdAt', 'updatedAt'
+          'paidByUid', 'paidByName', 'createdAt', 'updatedAt'
         ])
+        && expensePayerValid(request.resource.data)
         && request.resource.data.id == expenseId
         && request.resource.data.kind in ['manual', 'receipt']
         && request.resource.data.title is string
@@ -754,7 +761,7 @@ service cloud.firestore {
             && request.resource.data.receiptName is string
           )
         );
-        allow update: if canManageEvent(eventId) || (
+        allow update: if (canManageEvent(eventId) || (
           signedIn()
           && resource.data.kind == 'manual'
           && resource.data.submittedByAccountUid == request.auth.uid
@@ -779,9 +786,9 @@ service cloud.firestore {
           && request.resource.data.participants is list
           && request.resource.data.participants.size() <= 100
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'title', 'items', 'taxCents', 'feesCents', 'participants', 'updatedAt'
+            'title', 'items', 'taxCents', 'feesCents', 'participants', 'paidByUid', 'paidByName', 'updatedAt'
           ])
-        );
+        )) && expensePayerValid(request.resource.data);
         allow delete: if canManageEvent(eventId) || (
           signedIn() && resource.data.submittedByAccountUid == request.auth.uid
         );

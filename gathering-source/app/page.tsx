@@ -57,6 +57,7 @@ import {
   RefreshCw,
   RotateCcw,
   Send,
+  ArrowLeftRight,
   Settings2,
   SlidersHorizontal,
   Share2,
@@ -276,6 +277,10 @@ type EventExpense = {
   submittedByUid: string;
   submittedByName: string;
   submittedByRole: 'host' | 'guest';
+  // Who paid the bill. Missing on expenses saved before this was added: the
+  // person who added them paid.
+  paidByUid?: string;
+  paidByName?: string;
   participants?: ExpenseSplitParticipant[];
   receiptUrl?: string;
   receiptPath?: string;
@@ -639,6 +644,10 @@ const expenseShares = (expense: EventExpense) => {
   split(extras, Object.entries(shares).map(([participantUid, cents]) => ({ participantUid, weight: Math.max(0, cents) })));
   return shares;
 };
+const expensePayer = (expense: EventExpense) => ({
+  id: expense.paidByUid || expense.submittedByUid || expense.submittedByAccountUid || 'organizer',
+  name: expense.paidByName || expense.submittedByName || 'Event organizer',
+});
 const expenseTotal = (expense: Pick<EventExpense, 'items' | 'taxCents' | 'feesCents'>) =>
   expense.items.reduce((sum, item) => sum + Math.max(0, item.amountCents), 0)
   + Math.max(0, expense.taxCents)
@@ -2474,9 +2483,11 @@ export default function Home() {
           moneyByEvent.set(access.event.id, [...expensesById.values()].reduce((eventMoney, expense) => {
             const shares = expenseShares(expense);
             const myShare = shares[accountProfile.guestUid] || 0;
-            const submittedByMe = expense.submittedByAccountUid === accountUser.uid
-              || expense.submittedByUid === accountProfile.guestUid;
-            if (submittedByMe) Object.entries(shares).forEach(([participantUid, amountCents]) => {
+            const payer = expensePayer(expense);
+            const paidByMe = expense.paidByUid
+              ? expense.paidByUid === accountProfile.guestUid
+              : expense.submittedByAccountUid === accountUser.uid || expense.submittedByUid === accountProfile.guestUid;
+            if (paidByMe) Object.entries(shares).forEach(([participantUid, amountCents]) => {
               if (participantUid === accountProfile.guestUid || amountCents <= 0) return;
               const participant = expense.participants?.find((entry) => entry.id === participantUid);
               eventMoney.owedDetails.push({
@@ -2491,12 +2502,12 @@ export default function Home() {
               });
             });
             else if (myShare > 0) eventMoney.owesDetails.push({
-              id: `${access.event.id}:${expense.id}:${expense.submittedByUid || expense.submittedByAccountUid}`,
+              id: `${access.event.id}:${expense.id}:${payer.id}`,
               direction: 'owes',
               eventId: access.event.id,
               eventTitle: access.event.title,
-              personId: expense.submittedByUid || expense.submittedByAccountUid || 'organizer',
-              personName: expense.submittedByName || 'Event organizer',
+              personId: payer.id,
+              personName: payer.name,
               amountCents: myShare,
               expenseTitles: [expense.title],
             });
@@ -8805,6 +8816,8 @@ function ExpensePanel({
   const [expandedItemId, setExpandedItemId] = useState('');
   const [outsideParticipants, setOutsideParticipants] = useState<ExpenseSplitParticipant[]>([]);
   const [outsideParticipantName, setOutsideParticipantName] = useState('');
+  const [paidBy, setPaidBy] = useState('');
+  const [settleOpen, setSettleOpen] = useState(false);
   // The event's split group: invited people someone unticked, and people added by
   // name who are not on the guest list. New expenses start with this group.
   const [splitGroup, setSplitGroup] = useState<{ excluded: string[]; outsiders: ExpenseSplitParticipant[] }>({ excluded: [], outsiders: [] });
@@ -9044,6 +9057,14 @@ function ExpensePanel({
     ];
     return [...new Map(all.map((participant) => [participant.id, participant])).values()];
   }, [eligibleParticipants, outsideParticipants, outsiderPool]);
+  // Anyone splitting can be the one who paid; an earlier payer stays choosable
+  // when an expense is edited.
+  const payerOptions = useMemo<ExpenseSplitParticipant[]>(() => {
+    const editing = expenses.find((expense) => expense.id === editingExpenseId);
+    const savedPayer = editing ? expensePayer(editing) : null;
+    if (!savedPayer || draftParticipants.some((participant) => participant.id === savedPayer.id)) return draftParticipants;
+    return [...draftParticipants, { id: savedPayer.id, name: savedPayer.name, role: 'external' }];
+  }, [draftParticipants, editingExpenseId, expenses]);
 
   const saveSplitGroup = async (next: { excluded: string[]; outsiders: ExpenseSplitParticipant[] }) => {
     const previous = splitGroup;
@@ -9111,6 +9132,7 @@ function ExpensePanel({
     setFees('');
     setOutsideParticipants([]);
     setOutsideParticipantName('');
+    setPaidBy(actor.participantUid);
     setEditingExpenseId('');
     setItems([item]);
     setExpandedItemId(item.id);
@@ -9160,6 +9182,7 @@ function ExpensePanel({
     setOutsideParticipants(savedParticipants.filter((participant) =>
       (participant.role === 'external' || !currentParticipantIds.has(participant.id)) && !groupOutsiderIds.has(participant.id)));
     setOutsideParticipantName('');
+    setPaidBy(expensePayer(expense).id);
     setItems(expense.items.map((item) => ({
       id: item.id,
       name: item.name,
@@ -9245,6 +9268,11 @@ function ExpensePanel({
       const now = Date.now();
       const existingExpense = expenses.find((expense) => expense.id === editingExpenseId);
       const usedParticipantIds = new Set(preparedItems.flatMap((item) => item.allocations.map((allocation) => allocation.participantUid)));
+      const payer = payerOptions.find((participant) => participant.id === paidBy)
+        || payerOptions.find((participant) => participant.id === actor.participantUid)
+        || { id: actor.participantUid, name: actor.name, role: actor.role };
+      // A payer who is not on any item still has to be listed to be named later.
+      if (payer.id !== actor.participantUid) usedParticipantIds.add(payer.id);
       const savedExpense: EventExpense = {
         id: existingExpense?.id || crypto.randomUUID(),
         kind: 'manual',
@@ -9256,6 +9284,8 @@ function ExpensePanel({
         submittedByUid: actor.participantUid,
         submittedByName: actor.name,
         submittedByRole: actor.role,
+        paidByUid: payer.id,
+        paidByName: payer.name.slice(0, 80),
         participants: draftParticipants.filter((participant) => usedParticipantIds.has(participant.id)),
         ...(!existingExpense && receiptDraft
           ? { receiptUrl: receiptDraft.image, receiptPath: '', receiptName: receiptDraft.name }
@@ -9304,6 +9334,7 @@ function ExpensePanel({
     setFees(usable?.feesCents ? (usable.feesCents / 100).toFixed(2) : '');
     setOutsideParticipants([]);
     setOutsideParticipantName('');
+    setPaidBy(actor.participantUid);
     setEditingExpenseId('');
     setItems(nextItems);
     setExpandedItemId(usable ? '' : nextItems[0].id);
@@ -9387,13 +9418,69 @@ function ExpensePanel({
     }));
     return result;
   }, [expenses]);
+  const paidTotals = useMemo(() => {
+    const result: Record<string, number> = {};
+    expenses.forEach((expense) => {
+      if (expense.kind !== 'manual') return;
+      const payerId = expensePayer(expense).id;
+      result[payerId] = (result[payerId] || 0) + expenseTotal(expense);
+    });
+    return result;
+  }, [expenses]);
   const ledgerParticipants = useMemo<ExpenseSplitParticipant[]>(() => {
     const directory = new Map<string, ExpenseSplitParticipant>();
     eligibleParticipants.forEach(({ id, name, role }) => directory.set(id, { id, name, role }));
     expenses.forEach((expense) => expense.participants?.forEach((participant) => directory.set(participant.id, participant)));
-    return [...directory.values()].filter((participant) => (balances[participant.id] || 0) > 0 || participant.id === actor.participantUid);
-  }, [actor.participantUid, balances, eligibleParticipants, expenses]);
+    expenses.forEach((expense) => {
+      const payer = expensePayer(expense);
+      if (!directory.has(payer.id)) directory.set(payer.id, { id: payer.id, name: payer.name, role: 'guest' });
+    });
+    return [...directory.values()].filter((participant) => (balances[participant.id] || 0) > 0 || (paidTotals[participant.id] || 0) > 0 || participant.id === actor.participantUid);
+  }, [actor.participantUid, balances, eligibleParticipants, expenses, paidTotals]);
   const total = expenses.reduce((sum, expense) => sum + expenseTotal(expense), 0);
+  // Who owes who: on every expense each person owes the payer their share. Debts
+  // between the same two people are netted, so only one of them pays the other.
+  const settlements = useMemo(() => {
+    const names = new Map<string, string>();
+    eligibleParticipants.forEach((participant) => names.set(participant.id, participant.name));
+    const debts = new Map<string, { from: string; to: string; cents: number; receipts: { id: string; title: string; cents: number }[] }>();
+    expenses.forEach((expense) => {
+      if (expense.kind !== 'manual') return;
+      expense.participants?.forEach((participant) => { if (!names.has(participant.id)) names.set(participant.id, participant.name); });
+      const payer = expensePayer(expense);
+      if (!names.has(payer.id)) names.set(payer.id, payer.name);
+      Object.entries(expenseShares(expense)).forEach(([participantUid, cents]) => {
+        if (participantUid === payer.id || cents <= 0) return;
+        const key = `${participantUid}\u0000${payer.id}`;
+        const debt = debts.get(key) || { from: participantUid, to: payer.id, cents: 0, receipts: [] };
+        debt.cents += cents;
+        debt.receipts.push({ id: expense.id, title: expense.title, cents });
+        debts.set(key, debt);
+      });
+    });
+    const result: { from: string; fromName: string; to: string; toName: string; cents: number; receipts: { id: string; title: string; cents: number }[] }[] = [];
+    const seen = new Set<string>();
+    debts.forEach((debt, key) => {
+      if (seen.has(key)) return;
+      const reverseKey = `${debt.to}\u0000${debt.from}`;
+      seen.add(key);
+      seen.add(reverseKey);
+      const reverse = debts.get(reverseKey);
+      const net = debt.cents - (reverse?.cents || 0);
+      if (net === 0) return;
+      const forward = net > 0 ? debt : reverse!;
+      const back = net > 0 ? reverse : debt;
+      result.push({
+        from: forward.from,
+        fromName: names.get(forward.from) || 'Guest',
+        to: forward.to,
+        toName: names.get(forward.to) || 'Guest',
+        cents: Math.abs(net),
+        receipts: [...forward.receipts, ...(back?.receipts || []).map((receipt) => ({ ...receipt, cents: -receipt.cents }))],
+      });
+    });
+    return result.sort((a, b) => a.fromName.localeCompare(b.fromName) || b.cents - a.cents);
+  }, [eligibleParticipants, expenses]);
 
   return (
     <div className={`expense-backdrop ${closing ? 'is-closing' : ''} ${exiting ? 'is-exiting' : ''}`} role="presentation" onPointerDown={(event) => {
@@ -9414,12 +9501,32 @@ function ExpensePanel({
 
         <section className="expense-summary">
           <div className="expense-total"><span>Total recorded</span><strong>{formatCents(total)}</strong><small>{expenses.length} entr{expenses.length === 1 ? 'y' : 'ies'}</small></div>
+          <button type="button" className="expense-settle-button" onClick={() => setSettleOpen((open) => !open)} aria-expanded={settleOpen}><ArrowLeftRight size={15} /> Who owes who{settleOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}</button>
+          {settleOpen && <div className="expense-settle" aria-label="Who owes who">
+            {settlements.length === 0
+              ? <p className="expense-settle-empty">Nobody owes anybody yet. Choose who paid on each receipt to see it here.</p>
+              : settlements.map((settlement) => <details key={`${settlement.from}:${settlement.to}`} className={settlement.from === actor.participantUid ? 'mine owes' : settlement.to === actor.participantUid ? 'mine gets' : ''}>
+                <summary>
+                  <span><b>{settlement.from === actor.participantUid ? 'You' : settlement.fromName}</b><small>pay{settlement.from === actor.participantUid ? '' : 's'}</small><b>{settlement.to === actor.participantUid ? 'you' : settlement.toName}</b></span>
+                  <strong>{formatCents(settlement.cents)}</strong>
+                  <ChevronDown size={14} />
+                </summary>
+                <ul>{settlement.receipts.map((receipt) => <li key={receipt.id + receipt.cents}><span>{receipt.cents < 0 ? `Less ${receipt.title} (paid by ${settlement.fromName})` : `${receipt.title} (paid by ${settlement.toName})`}</span><b>{receipt.cents < 0 ? '−' : ''}{formatCents(Math.abs(receipt.cents))}</b></li>)}</ul>
+              </details>)}
+          </div>}
           <div className="expense-guest-shares" aria-label="Guest expense shares">
             {ledgerParticipants.map((participant) => (
               <article key={participant.id} className={participant.id === actor.participantUid ? 'current' : ''}>
                 <span>{participant.name.slice(0, 1).toUpperCase()}</span>
-                <div><strong>{participant.name}{participant.role === 'host' ? ' · Host' : ''}</strong><small>{participant.id === actor.participantUid ? 'Your share' : 'Share'}</small></div>
-                <b>{formatCents(balances[participant.id] || 0)}</b>
+                {(() => {
+                  const share = balances[participant.id] || 0;
+                  const paid = paidTotals[participant.id] || 0;
+                  const net = paid - share;
+                  return <>
+                    <div><strong>{participant.name}{participant.role === 'host' ? ' · Host' : ''}</strong><small>Share {formatCents(share)}{paid > 0 ? ` · paid ${formatCents(paid)}` : ''}</small></div>
+                    <b className={net > 0 ? 'gets-back' : net < 0 ? 'owes' : 'settled'}>{net === 0 ? 'Settled' : net > 0 ? `Gets ${formatCents(net)}` : `Owes ${formatCents(-net)}`}</b>
+                  </>;
+                })()}
               </article>
             ))}
           </div>
@@ -9491,6 +9598,9 @@ function ExpensePanel({
             </div>
           </div>}
           <label className="expense-title-field"><span>Expense name</span><input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Groceries, movie tickets…" /></label>
+          <label className="expense-title-field expense-paid-by"><span>Paid by</span><select value={paidBy || actor.participantUid} onChange={(event) => setPaidBy(event.target.value)}>
+            {payerOptions.map((participant) => <option key={participant.id} value={participant.id}>{participant.id === actor.participantUid ? `${participant.name} (you)` : participant.name}</option>)}
+          </select></label>
           <div className="expense-add-outsider expense-add-outsider-global">
             <label><span>Add someone not on the guest list</span><input value={outsideParticipantName} onChange={(event) => setOutsideParticipantName(event.target.value)} placeholder="Add a name" maxLength={80} onKeyDown={(event) => {
               if (event.key === 'Enter') {
@@ -9572,7 +9682,7 @@ function ExpensePanel({
             return <article key={expense.id} className="expense-history-card">
               <div className="expense-history-title">
                 <span>{expense.kind === 'receipt' ? <FileText size={18} /> : <DollarSign size={18} />}</span>
-                <div><strong>{expense.title}</strong><small>Added by {expense.submittedByName} · {new Date(expense.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</small></div>
+                <div><strong>{expense.title}</strong><small>{expense.kind === 'manual' ? `Paid by ${expensePayer(expense).name}` : `Added by ${expense.submittedByName}`}{expense.kind === 'manual' && expense.paidByUid && expense.paidByUid !== expense.submittedByUid ? ` · added by ${expense.submittedByName}` : ''} · {new Date(expense.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</small></div>
                 <b>{expense.kind === 'receipt' ? 'Pending' : formatCents(expenseTotal(expense))}</b>
                 {(canManage || expense.submittedByAccountUid === actor.accountUid) && <div className="expense-history-actions">
                   {expense.kind === 'manual' && <button type="button" data-expense-action="edit" data-expense-id={expense.id} onClick={() => beginEditExpense(expense)} disabled={busy} aria-label={`Edit ${expense.title}`}><Pencil size={15} /></button>}
